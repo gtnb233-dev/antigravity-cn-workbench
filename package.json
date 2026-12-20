@@ -1,6 +1,6 @@
 {
   "name": "antigravity-cn-toolbox",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "Unified maintenance toolbox for Antigravity: Chinese localization, agarmor, region unlock, guarded updates and self-healing.",

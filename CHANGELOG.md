@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.2 — 2026-12-20
+
+### 新增原生后端守卫
+- Antigravity 左下角后端切换器可以显式重启到 WSL；WSL 使用另一套空会话库且本机直接启动时没有继承代理环境，会表现为历史消失、模型 TLS 超时。
+- 新增 `repair --native-guard-only`：轻量读取 `%APPDATA%\Antigravity\wsl_state.json`，发现 distro 又被写成非空时，关闭误入的 WSL 实例、恢复 `{"distro":""}` 并重启原生 Windows 后端。
+- `autostart install` 额外注册 `Antigravity-CN-Toolbox-NativeGuard`，每 1 分钟轻量检查一次；首次检查30秒后开始。`autostart remove` 一并移除。原登录自愈任务仍保留。
+
 ## v1.0.1 — 2026-12-20
 
 修复官方安装器报 `Failed to uninstall old application files. Please try running the installer again.: 2` 的问题，并打通真实官方重装/升级路径。

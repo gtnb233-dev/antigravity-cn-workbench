@@ -47,6 +47,19 @@ export function ensureNativeMode() {
   return { native: true, changed: !already, path: p };
 }
 
+export function ensureNativeGuard() {
+  // Lightweight periodic guard: Antigravity's bottom-left backend switcher persists a non-empty
+  // distro. The original conversation store is native-only, so revert accidental WSL switches.
+  const raw = readJson(wslStatePath(), null);
+  if (!raw || !raw.distro) return { ok: true, noop: true, native: true };
+  const from = raw.distro;
+  appendLog('native guard engaged', { from, action: 'stop WSL instance, restore native preference, relaunch' });
+  if (processRunning()) stopAntigravity();
+  const n = ensureNativeMode();
+  const pid = launchAntigravity();
+  return { ok: true, restoredNative: true, from, native: n.native, pid };
+}
+
 export function configureAgarmor() {
   const cfg = readConfig(); const p = path.join(agarmorDir(), 'agarmor.config.json'); const data = readJson(p, {}); data.divert = data.divert || {}; data.divert.port = cfg.modules.agarmor.port || 50100; data.divert.proxy = cfg.modules.agarmor.proxy || 'http://127.0.0.1:7890'; data.freeze = { ...(data.freeze || {}), enabled: true }; writeJson(p, data); return { path: p, port: data.divert.port, proxy: data.divert.proxy };
 }

@@ -40,6 +40,7 @@
   },
   "autostart": {
     "taskName": "Antigravity-CN-Toolbox-Ensure",
+    "guardTaskName": "Antigravity-CN-Toolbox-NativeGuard",
     "delaySeconds": 8
   }
 }
