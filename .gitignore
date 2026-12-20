@@ -1,0 +1,11 @@
+state/
+logs/
+vendor/agarmor/state/
+vendor/agarmor/logs/
+node_modules/
+__pycache__/
+*.pyc
+*.tmp-*
+*.tmp
+*.log
+!.github/**

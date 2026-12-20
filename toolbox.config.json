@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "supportedHost": {
+    "min": "2.42.0",
+    "maxTested": "2.42.0"
+  },
+  "modules": {
+    "localization": {
+      "enabled": true,
+      "locale": "sc",
+      "brandTitle": "english",
+      "upstream": "antigravity-cn-community/Antigravity-Chinese-Localization",
+      "bundledVersion": "2.41.3_002"
+    },
+    "agarmor": {
+      "enabled": true,
+      "upstream": "Minglink/Antigravity-jailbreak",
+      "bundledVersion": "3.5.0",
+      "port": 50100,
+      "proxy": "http://127.0.0.1:7890"
+    },
+    "region": {
+      "enabled": true,
+      "upstream": "gtnb233-dev/agy-unlock-zn",
+      "bundledVersion": "2.5.0-cn2420",
+      "profiles": [
+        "2.42.0"
+      ]
+    }
+  },
+  "updates": {
+    "repository": "gtnb233-dev/antigravity-cn-workbench",
+    "antigravityManifest": "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-x64-win.yml",
+    "antigravityChannel": "latest-x64-win",
+    "checkTimeoutMs": 12000,
+    "officialMode": "managed"
+  },
+  "snapshots": {
+    "keep": 4
+  },
+  "autostart": {
+    "taskName": "Antigravity-CN-Toolbox-Ensure",
+    "delaySeconds": 8
+  }
+}

@@ -1,0 +1,22 @@
+scratch/
+AgentWork/
+_temp_asar/
+node_modules/
+.DS_Store
+AGENTS.md
+.clinerules
+.cursorrules
+
+# Tool-specific exclusions
+.reasonix/
+.codex/
+codex/
+.codegraph/
+
+# Proxy configuration & injection modules (local only)
+proxy_config/
+
+# Self-updater build & runtime state
+dist_release/
+.backup_prev/
+.update_staging/

@@ -1,0 +1,34 @@
+﻿# Third-party notices / 第三方声明
+
+Antigravity CN Workbench（仓库目录名 antigravity-cn-toolbox）是独立整合工程：自有编排、更新检测、快照回滚与自愈代码由 gtnb233-dev 维护。仓库根 LICENSE 适用于自有代码；以下组件保留各自许可证与署名，互不改变。
+
+## 1. Antigravity-Chinese-Localization（本地化引擎）
+
+- 来源：https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization
+- 本地基线：E:\ROM\antigravity2-cn-2.41.3_002，包版本 2.41.3_002
+- 许可证：MIT（见 vendor/localization/LICENSE，Copyright (c) 2026 qqxpee）
+- 位置：vendor/localization/
+- 工具箱改动：
+  1. scripts/ensure_localized.js 的 --after-update 分支委派给工具箱 repair，按 agarmor→本地化→地区解锁顺序恢复；
+  2. scripts/self_update.js 的上游自更新地址停用，避免覆盖整合分支；统一由工具箱 GitHub Release 更新；
+  3. 其它本地化词典、补丁与运行时保持原样。2.41.3_002 引擎已在 2.42.0 官方原件与合并包上验证。
+
+## 2. agarmor / 无限N代反重力破甲
+
+- 来源：https://github.com/Minglink/Antigravity-jailbreak
+- 采用版本：v3.5.0（官方 Release Antigravity-Armor-Break-v3.5.0.zip，SHA-256 fffb0d964eac212bd81b2867070a4b1f065dbb25487902c7c563a851ffc4e1b2）
+- 许可证：项目自带非商业许可（见 vendor/agarmor/LICENSE，根 LICENSE 同文）；不用于销售、付费课程或付费服务。
+- 位置：vendor/agarmor/
+- 改动：仅 agarmor.config.json 由工具箱写入 divert.port=50100、divert.proxy=http://127.0.0.1:7890、freeze.enabled=true；核心代码保持 v3.5.0 发布内容。
+
+## 3. agy-unlock-analog / 地区解锁继任分支
+
+- 上游参考：https://github.com/gtnb233-dev/agy-unlock-zn（2.4.13-analog）
+- 继任版本：2.5.0-cn2420，维护者 gtnb233-dev
+- 位置：vendor/region/（patcher.py、tests、bin/agy-unlock-2.42.0.exe）
+- 说明：保留上游及 AvenCores / QNIX / confeden 等思路的署名；本项目新增 2.42.0 auth/plans242/全量改名适配、Windows PE+WSL ELF 自动发现、--all-copies、离线冻结构建与回归测试。
+- 该工具的上游已停更；后续适配规则/签名随本工具箱 GitHub Release 发布。
+
+## 4. Antigravity
+
+Antigravity 是 Google 的产品。本工具箱与 Google 无隶属或背书关系，只维护本机安装副本的互操作性。用户账号、网络出口节点可用性由实际服务端决定。

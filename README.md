@@ -1,0 +1,168 @@
+# Antigravity CN Workbench · 中文一体化工具箱
+
+[![release](https://img.shields.io/github/v/release/gtnb233-dev/antigravity-cn-workbench)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
+[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
+
+把 **中文本地化**、**agarmor 无限N代破甲** 与 **地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
+
+> 工具箱版本 **v1.0.0** · 内置本地化引擎 2.41.3_002 · agarmor v3.5.0 · 地区解锁继任版 2.5.0-cn2420。
+
+## 一条命令看状态
+
+```powershell
+antigravity-toolbox status
+antigravity-toolbox verify
+```
+
+一次完整验收会检查 16 项：原生 Windows 后端（保留原历史对话库）、当前安装中的汉化 payload 与工具箱路径绑定、locale=zh-CN、agarmor 本地端点改道、角标、PE 装甲、5 个 hooks 无漂移、更新冻结、地区解锁 auth/plans/全量改名、FlClash:7890、agarmor:50100 等。
+
+## 三模块如何共存
+
+| 模块 | 版本/来源 | 写入什么 | 当前状态 |
+|---|---|---|---|
+| 本地化 | antigravity-cn-community/Antigravity-Chinese-Localization，本地 2.41.3_002（MIT） | app.asar 内 26 个 JS 目标、词典、设置内简繁英热切换与自愈钩子 | 界面中文已生效，热注入标记与健康探测通过 |
+| agarmor | Minglink/Antigravity-jailbreak **v3.5.0**（非商业许可） | app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标 v17、language_server.exe 等长装甲、hooks/rules/baseline/update freeze | 中文会话中绿色「无限N代」角标、代理 50100 在线、模型生成流成功 |
+| 地区解锁 | gtnb233-dev/agy-unlock-zn 继任分支 **2.5.0-cn2420** | Windows PE：hasValidAuth + plans242 + 全量 ineligible/license 改名；WSL ELF 仅作备用 | 原生后端补丁后真实登录、历史库 93 条摘要加载、模型对话正常 |
+
+### 写入顺序是协议的一部分
+
+1. **官方基座快照**：Antigravity 更新后当前 app.asar 是官方新版，工具箱先把它写入 app.asar.armor-orig / .bak。
+2. **agarmor 先构建**：从官方基座生成「端点改道 + 角标」的 app.asar。
+3. **本地化第二趟**：从此 agarmor 基座注入中文与热切换运行时，得到两套能力都在的最终 app.asar。
+4. **地区解锁后置**：在 Windows PE 写等长解锁字节，不碰 asar。
+5. **回读验证**：缺任一模块就恢复本轮开始前的快照并明确报错，不留半成品。
+
+反向顺序（先汉化再由 agarmor ensure 重建）会丢汉化，工具箱不会那样做。内置本地化 after-update 钩子已改为调用 `antigravity-toolbox repair --after-update`，统一执行上述事务。
+
+## 安装
+
+系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
+
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.0.zip`，解压到固定目录后，在该目录运行：
+
+```powershell
+.\scripts\bootstrap.ps1
+```
+
+默认安装到 `%LOCALAPPDATA%\Programs\Antigravity-CN-Workbench`，可传 `-InstallDir` 指定。脚本会先做完整快照，再停 Antigravity、安装三模块、重启并验证；失败自动回滚。也可以直接进入目录运行：
+
+```powershell
+.\antigravity-toolbox.cmd install
+```
+
+当前本机实际安装目录为 `%LOCALAPPDATA%\Programs\Antigravity-CN-Toolbox`。
+
+## 日常使用
+
+```powershell
+# 总览 / 严格验收（失败退出码 1）
+antigravity-toolbox status
+antigravity-toolbox verify
+antigravity-toolbox verify --json
+
+# 正常启动（强制原生 Windows 后端，保留历史对话）
+antigravity-toolbox launch
+
+# 自检并按需修复；健康时只读、不重启正在使用的应用
+antigravity-toolbox repair --if-needed --quiet
+
+# 强制重装三模块（先快照；适用于手动重装官方包后）
+antigravity-toolbox repair --force --relaunch
+
+# 更新检测
+antigravity-toolbox check-update
+antigravity-toolbox check-update --json
+antigravity-toolbox check-update --offline --json
+
+# 快照管理
+antigravity-toolbox snapshot list
+antigravity-toolbox snapshot create manual-before-change
+antigravity-toolbox rollback latest
+
+# 登录自愈任务
+antigravity-toolbox autostart install
+antigravity-toolbox autostart status
+antigravity-toolbox autostart remove
+```
+
+也可直接运行仓库根目录 `antigravity-toolbox.cmd`，等价于 `node bin/antigravity-toolbox.mjs`。
+
+## 更新检测与升级保护
+
+### 检测两个更新源
+
+- **Antigravity 官方**：请求官方更新清单
+  `https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-x64-win.yml`，带 `x-app-version` 与当前版本。若存在新版，清单包含版本、安装包 URL、大小、SHA-512。也可以从根地址读取 `Stable Version`。
+- **工具箱**：请求 GitHub `releases/latest`（`gtnb233-dev/antigravity-cn-workbench`），比较版本并列出 ZIP / SHA256SUMS 资产。未发布 Release 时明确显示未检查，不会伪报最新。
+
+`check-update` 会把最近一次在线结果写入 `state/toolbox-state.json`，`--offline` 只读取缓存、不联网。
+
+### 受控升级 Antigravity
+
+agarmor 默认把 app-update.yml 冻结到 `http://127.0.0.1:1/manifest/`，防止应用在后台换掉补丁。升级由工具箱的事务接管：
+
+```powershell
+# 预演：只检测并展示计划，不下载不安装
+antigravity-toolbox update --apply --antigravity-only --dry-run
+
+# 真升级：官方清单 → 下载 → SHA-512 校验 → 安装前快照 → 静默安装 /S
+# → 检查新版本 → 三模块重建 → 验证 → 失败恢复安装前快照
+antigravity-toolbox update --antigravity-only --apply
+
+# 已经手动下载官方安装包时
+antigravity-toolbox update --antigravity-only --apply --installer "D:\Downloads\Antigravity-new.exe"
+```
+
+`upgrade` 是 `update --apply` 的别名。若同时发布新工具箱版本，建议顺序：
+
+```powershell
+antigravity-toolbox update --toolbox-only --apply
+antigravity-toolbox update --antigravity-only --apply
+```
+
+这样新适配器/签名会先落盘，再用于新版 Antigravity。
+
+### 更新后具体做什么
+
+1. 比较当前版本与 `state.installedHostVersion`，或检测官方 asar（无 badge/无本地化）与工具状态缺口。
+2. 工具箱自身更新：下载 GitHub Release ZIP，校验 GitHub 资产的 `sha256:` digest 或 SHA256SUMS，解压到暂存目录，验证 package 版本与必需模块，再覆盖程序文件；保留 state/logs 与 vendor/agarmor/state。
+3. 快照 `app.asar`、`app.asar.bak`、`app.asar.armor-orig`、`app-update.yml`、`language_server.exe` 等。
+4. 把新版官方 asar 重定位为 agarmor 基座，避免旧 armor-orig 拼到新版本上。
+5. 运行内置 agarmor v3.5.0：保留 2.42 profile；对同系列的未知小版本，v3.5.0 自带 autoAdapt（旧锚存活覆盖≥0.9 且 blockFit 通过时生成新 profile）。不是旧版 3.4.0。
+6. 本地化引擎从 agarmor 基座重建；失败则本轮回滚，不会留下坏 asar。
+7. 地区解锁：固定签名优先；当前已验证覆盖 2.42.0 的 Windows PE。未知大改版若二进制签名失效，repair 会失败并回滚，同时把当前版本显示为“未验证的新版本”。此时需要继任者用 `vendor/region` 的 learn/签名包增加新 profile 并发布新的 GitHub Release；工具箱自更新后即可继续适配。不会谎称任意未来版本已保证可用。
+8. 验证 16 项通过后写入 installedHostVersion 并启动应用。
+
+### 后台更新钩子
+
+合并后的 updater.js 保留原本地化自愈挂载点，但内置 ensure_localized.js 在收到 `--after-update` 时改为同步委派工具箱 `repair --after-update`：等待旧宿主 PID 退出、asar/PE/版本签名稳定，再执行完整的事务和 --relaunch。日常登录另有 `Antigravity-CN-Toolbox-Ensure` 计划任务调用 `repair --if-needed --quiet` 对账兜底。
+
+## 地区解锁继任维护
+
+原文具 agy-unlock-analog 上游停更，本项目是其继任分支的发布载体：
+
+- 源码：`vendor/region/patcher.py`，版本 `2.5.0-cn2420`，新增 9 条回归测试；上游 175 + 新 9 = 184 条 unittest 通过。
+- Windows PE 2.42.0 最终 SHA-256：`b421ab997944326c81416224527af60277592ef82d60d28dd114ea44700ae15e`。
+- 关键门：`hasValidAuth @0x25350A1`；`plans242` 锚点 `0x2526049` / JNE `0x2526064` 6 字节 NOP；25 处 ineligible + 2 处 license_required + 2 处 licenseRequired 等长改名。
+- WSL ELF 备用补丁 SHA-256 `4138bf3ec438ee9ab3ed9bff19d7cabc145030fdd19e8e0b01044f9323681185`，不作为原生历史库的当前后端。
+- 发布新适配：更新 region 源码/签名包与配置 supportedHost，跑完整测试，更新 CHANGELOG/版本，推 tag v* 触发 Release 工作流，或本地运行 `scripts\release.ps1` 发布并上传 ZIP + SHA256SUMS。
+
+## 回滚与数据安全
+
+- 每次强制安装/升级前自动快照，默认保留最近 4 份，`snapshot list` 可查。
+- `rollback latest` 会清除 app-update.yml 只读属性并恢复 asar、PE、备份与模式配置。
+- 原生 Windows 模式由 `%APPDATA%\Antigravity\wsl_state.json` 的 `{"distro":""}` 锁定；自愈和启动器都会重写，避免切到 WSL 的空用户库。
+- 用户原历史库位于 `%USERPROFILE%\.gemini\antigravity`，工具箱只在恢复流程中诊断它，不迁移、不删除对话。
+
+## 开发与测试
+
+```powershell
+cd antigravity-cn-toolbox
+npm test        # Node 内置测试：版本/YAML/ASAR/更新检测/自更新校验与状态保持
+node bin/antigravity-toolbox.mjs check-update --offline --json
+python vendor/region/tests/test_cn2420.py   # 或 python -m unittest discover -s vendor/region/tests -v
+```
+
+## 许可
+
+自有整合代码与 agarmor 同采用非商业许可（根 LICENSE）；本地化引擎保留 MIT；详细来源、版本、哈希与改动见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [CHANGELOG.md](CHANGELOG.md)。

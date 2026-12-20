@@ -1,0 +1,164 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import net from 'node:net';
+import { ROOT, appRoot, asarPath, hostBinary, readConfig, run, runPwsh, exists, readJson, readHostVersion, asarHas, originalStoreDir, wslStatePath, proxyEnv, appendLog } from './core.mjs';
+
+export const modulesDir = () => path.join(ROOT, 'vendor');
+export const localizationDir = () => path.join(modulesDir(), 'localization');
+export const agarmorDir = () => path.join(modulesDir(), 'agarmor');
+export const regionDir = () => path.join(modulesDir(), 'region');
+export const regionExe = () => path.join(regionDir(), 'bin', 'agy-unlock-2.42.0.exe');
+export const agarmorCli = () => path.join(agarmorDir(), 'bin', 'agarmor.mjs');
+export const localizationEngine = () => path.join(localizationDir(), 'localization_engine.js');
+
+export function parseJsonLoose(text) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  try { return JSON.parse(s); } catch {}
+  const first = Math.min(...[s.indexOf('{'), s.indexOf('[')].filter(i => i >= 0));
+  const last = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
+  if (Number.isFinite(first) && last > first) { try { return JSON.parse(s.slice(first, last + 1)); } catch {} }
+  return null;
+}
+
+export function tcpOpen(port, host = '127.0.0.1', timeout = 800) {
+  return new Promise(resolve => {
+    const s = net.connect({ port, host }); let done = false;
+    const finish = v => { if (done) return; done = true; try { s.destroy(); } catch {} resolve(v); };
+    s.setTimeout(timeout, () => finish(false)); s.once('connect', () => finish(true)); s.once('error', () => finish(false));
+  });
+}
+
+export function agarmorStatus() {
+  const r = run(process.execPath, [agarmorCli(), 'status', '--json'], { timeout: 30000, env: proxyEnv() });
+  const data = parseJsonLoose(r.stdout);
+  return { ok: r.ok, exitCode: r.status, data, stderr: r.stderr.trim(), command: 'agarmor status --json' };
+}
+
+export function agarmorHostProbe() {
+  const r = run(process.execPath, [agarmorCli(), 'host', 'probe', '--json'], { timeout: 30000 });
+  return { ok: r.ok, data: parseJsonLoose(r.stdout), stderr: r.stderr.trim() };
+}
+
+export function agarmorEnsure(apply = false, extra = []) {
+  const args = [agarmorCli(), 'ensure', ...(apply ? ['--apply', '--force'] : []), ...extra];
+  const r = run(process.execPath, args, { timeout: 180000, env: proxyEnv() });
+  appendLog('agarmor ensure', { args: args.slice(1), status: r.status, ms: r.ms });
+  return r;
+}
+
+export function agarmorInstall(apply = false, extra = []) {
+  const args = [agarmorCli(), 'install', ...(apply ? ['--apply'] : []), '--force', ...extra];
+  const r = run(process.execPath, args, { timeout: 180000, env: proxyEnv() });
+  appendLog('agarmor install', { args: args.slice(1), status: r.status, ms: r.ms });
+  return r;
+}
+
+export async function ensureDivert({ port = 50100, restartIfForeign = false } = {}) {
+  const own = await tcpOpen(port);
+  let ownerInfo = null;
+  if (own) {
+    const ps = "Get-NetTCPConnection -State Listen -LocalPort " + port + " -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess";
+    const p = runPwsh(ps, { timeout: 15000 });
+    const pid = Number((p.stdout || '').trim().split(/\s+/)[0]);
+    if (pid) { const c = runPwsh("(Get-CimInstance Win32_Process -Filter 'ProcessId=" + pid + "').CommandLine", { timeout: 15000 }); ownerInfo = { pid, commandLine: (c.stdout || '').trim() }; }
+    const isAgarmor = ownerInfo && /agarmor\.mjs/i.test(ownerInfo.commandLine);
+    const isVendored = ownerInfo && path.resolve(ownerInfo.commandLine?.match(/(?:^|\s)"?([^"]*agarmor\.mjs)"?/)?.[1] || '').toLowerCase() === path.resolve(agarmorCli()).toLowerCase();
+    if (isAgarmor && (isVendored || !restartIfForeign)) return { ok: true, already: true, owner: ownerInfo, vendored: isVendored };
+    if (isAgarmor) { runPwsh("Stop-Process -Id " + pid + " -Force -ErrorAction SilentlyContinue", { timeout: 10000 }); await new Promise(r => setTimeout(r, 1200)); }
+  }
+  const r = run(process.execPath, [agarmorCli(), 'divert', 'start'], { timeout: 30000, env: proxyEnv() });
+  for (let i = 0; i < 30; i++) { if (await tcpOpen(port)) break; await new Promise(r2 => setTimeout(r2, 300)); }
+  const up = await tcpOpen(port);
+  return { ok: up, already: false, previousOwner: ownerInfo, startExit: r.status, output: (r.stdout + r.stderr).trim().slice(-800) };
+}
+
+export function stopDivert(port = 50100) {
+  const p = runPwsh("$c=Get-NetTCPConnection -State Listen -LocalPort " + port + " -ErrorAction SilentlyContinue | Select-Object -First 1; if($c){$pr=Get-CimInstance Win32_Process -Filter ('ProcessId='+$c.OwningProcess); if($pr.CommandLine -match 'agarmor\.mjs'){Stop-Process -Id $c.OwningProcess -Force; 'stopped'}else{'foreign:'+$pr.Name}}else{'not-listening'}", { timeout: 15000 });
+  return (p.stdout || p.stderr || '').trim();
+}
+
+export function stopAntigravity() {
+  const p = runPwsh("Get-Process -Name Antigravity,language_server -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 3; (Get-Process -Name Antigravity,language_server -ErrorAction SilentlyContinue | Measure-Object).Count", { timeout: 20000 });
+  return { remaining: Number((p.stdout || '').trim().split(/\s+/).pop() || 0), output: p.stdout.trim() };
+}
+
+export function processRunning() {
+  const p = runPwsh("(Get-Process -Name Antigravity,language_server -ErrorAction SilentlyContinue | Measure-Object).Count", { timeout: 10000 });
+  return Number((p.stdout || '').trim() || 0) > 0;
+}
+
+export async function localizationStatus(cfg = readConfig()) {
+  const asar = asarPath();
+  const prefs = readJson(path.join(process.env.APPDATA || '', 'Antigravity', 'localization-prefs.json'), {});
+  const pref = prefs[String(appRoot()).toLowerCase()] || prefs[Object.keys(prefs).find(k => k.toLowerCase() === appRoot().toLowerCase())] || null;
+  const hasPayload = asarHas(asar, 'dist/preload.js', 'ANTIGRAVITY CHINESE LOCALIZATION START');
+  const bakedRoot = path.resolve(localizationDir()).toLowerCase();
+  const prefRootOk = Boolean(pref && pref.repoRoot && path.resolve(pref.repoRoot).toLowerCase() === bakedRoot);
+  const expectedLocale = cfg.modules?.localization?.locale === 'tw' ? 'zh-TW' : 'zh-CN';
+  const localeOk = Boolean(pref && pref.locale === expectedLocale);
+  return { status: 'ok', asarExists: exists(asar), hasPayload, pref, prefRootOk, localeOk, ready: hasPayload && prefRootOk && localeOk };
+}
+
+export function runLocalizationInstall({ noKill = true } = {}) {
+  const cfg = readConfig(); const args = [localizationEngine(), cfg.modules.localization.locale === 'tw' ? '--tw' : '--sc', '--brand-title', cfg.modules.localization.brandTitle || 'english', '--install-dir', appRoot()]; if (noKill) args.push('--no-kill');
+  const r = run(process.execPath, args, { timeout: 180000, env: proxyEnv(), cwd: localizationDir() });
+  appendLog('localization install', { args: args.slice(1), status: r.status, ms: r.ms });
+  return r;
+}
+
+export function restoreLocalization() { const r = run(process.execPath, [localizationEngine(), '--huifu', '--install-dir', appRoot(), '--no-kill'], { timeout: 120000, env: proxyEnv(), cwd: localizationDir() }); return r; }
+
+export function regionStatus() {
+  const exe = regionExe(), target = hostBinary();
+  if (!exists(exe)) return { ok: false, error: 'region patcher executable missing', exe };
+  const base = run(exe, ['status', '--path', target], { timeout: 60000 });
+  const patched = /patched/.test(base.stdout) && !/partial|unknown|not-found/.test(base.stdout);
+  const plans = run(exe, ['plans', '--check', '--path', target], { timeout: 60000 });
+  const plansPatched = plans.status === 0 && /(?:already|уже)/i.test(plans.stdout);
+  return { ok: base.status === 0 && patched && plansPatched, basePatched: patched, plansPatched, baseExit: base.status, plansExit: plans.status, stdout: base.stdout.trim().slice(-1000), plansStdout: plans.stdout.trim().slice(-300) };
+}
+
+export function regionInstall({ ifNeeded = true } = {}) {
+  const args = ['unlock', 'manager', '--path', hostBinary()]; if (ifNeeded) args.push('--if-needed');
+  const r = run(regionExe(), args, { timeout: 120000, env: { ...process.env, AGY_UNLOCK_NO_UPDATE: '1' } });
+  appendLog('region install', { args, status: r.status, output: (r.stdout + r.stderr).trim().slice(-600), ms: r.ms });
+  return r;
+}
+
+export function nativeModeStatus() {
+  const state = readJson(wslStatePath(), null);
+  return { state, native: Boolean(state && state.distro === ''), path: wslStatePath(), originalStoreExists: exists(originalStoreDir()), originalSummariesExists: exists(path.join(originalStoreDir(), 'conversation_summaries.db')), originalBackupExists: exists(path.join(path.dirname(originalStoreDir()), 'antigravity.backup-20261220-1327')) };
+}
+
+export function parseYml(text) {
+  const out = {}; const files = []; let inFiles = false, cur = null;
+  for (const line of String(text || '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    if (/^files:\s*$/.test(line)) { inFiles = true; continue; }
+    if (inFiles && /^\s*-\s+/.test(line)) { cur = {}; files.push(cur); const kv = line.replace(/^\s*-\s+/, ''); const m = kv.match(/^([^:]+):\s*(.*)$/); if (m) cur[m[1].trim()] = m[2].trim(); continue; }
+    if (inFiles && /^\s{2,}[^:]+:/.test(line) && cur) { const m = line.trim().match(/^([^:]+):\s*(.*)$/); if (m) cur[m[1].trim()] = m[2].trim(); continue; }
+    inFiles = false; cur = null; const m = line.match(/^([^:#][^:]*):\s*(.*)$/); if (m) out[m[1].trim()] = m[2].trim();
+  }
+  if (files.length) out.files = files; return out;
+}
+
+export async function combinedStatus() {
+  const cfg = readConfig(); const version = readHostVersion(); const a = agarmorStatus(); const l = await localizationStatus(cfg); const r = regionStatus(); const n = nativeModeStatus();
+  const layers = a.data?.layers || {};
+  const ideBadge = Boolean(l.hasPayload && layers.ide?.local && layers.ide?.badged);
+  const hooksOk = Boolean(layers.hooks && layers.hooks.exists && layers.hooks.ours >= 5 && (layers.hooks.drift || 0) === 0 && (layers.hooks.dead || 0) === 0);
+  const armorOk = Boolean(layers.binary?.armored && layers.binary?.coverage >= 0.9);
+  const frozen = Boolean(layers.update?.frozen);
+  const fl = await tcpOpen(7890), ag = await tcpOpen(cfg.modules.agarmor.port || 50100);
+  const supported = Boolean(version && cmpLoose(version, cfg.supportedHost.min) >= 0 && cmpLoose(version, cfg.supportedHost.maxTested) <= 0);
+  return {
+    toolbox: { name: 'antigravity-cn-toolbox', version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, root: ROOT },
+    host: { root: appRoot(), version, supported, native: n.native, originalStore: n.originalStoreExists, originalSummaries: n.originalSummariesExists, originalBackup: n.originalBackupExists },
+    modules: { localization: l, agarmor: { layers, raw: a.data, exitCode: a.exitCode }, region: r },
+    services: { flclash7890: fl, agarmor50100: ag },
+    checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, localized: l.hasPayload, payloadBuiltIntoCurrentRoot: l.prefRootOk, locale: l.localeOk, agarmorEndpoint: Boolean(layers.ide?.local), agarmorBadge: Boolean(layers.ide?.badged), agarmorBothLabels: ideBadge, agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
+  };
+}
+function cmpLoose(a, b) { const aa = String(a).split('.').map(Number), bb = String(b).split('.').map(Number); const n = Math.max(aa.length, bb.length, 3); for (let i = 0; i < n; i++) { const d = (aa[i] || 0) - (bb[i] || 0); if (d) return d > 0 ? 1 : -1; } return 0; }
+export function allGreen(s) { const checks = s && s.checks ? s.checks : (s || {}); return Object.values(checks).every(v => typeof v !== 'boolean' || v); }
