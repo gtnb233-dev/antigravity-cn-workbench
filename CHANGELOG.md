@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.3 — 2026-12-20
+
+### 修复计划任务每分钟闪出 cmd/Node 黑窗
+- v1.0.2 的 NativeGuard 与登录自愈任务直接以控制台程序 node.exe 注册为计划任务，在交互桌面每分钟创建一次控制台窗口，造成“cmd 弹窗闪一下”。
+- 新增 scripts/run-hidden.cs 并编译为 GUI 子系统可执行文件 scripts/run-hidden.exe（WinExe，无控制台）；它以 CreateNoWindow/ShellExecute=false 启动 node，并将窗口样式设为 Hidden。
+- Ensure 与 NativeGuard 两个任务改由 run-hidden.exe 启动；wscript/VBS 方案在 Windows 11 的 WSH 环境中不可用已弃用。
+- 实测重新注册后 NativeGuard 任务 LastTaskResult=0，系统进程列表无 cmd/conhost/wscript 窗口进程；每分钟检查只保留无窗口后台进程（执行完毕即退出）。
+
+### WSL 后端策略说明
+- WSL 连接按钮由 Antigravity 自带，但原历史库是 Windows 原生 SQLite 资产；WSL 使用 ext4 新库且直连 Google 未继承 Windows 代理，切换到 WSL 会看到空历史与 TLS 超时。工具箱继续以原生 Windows 后端为唯一受支持模式；NativeGuard 会自动拉回，不是 WSL 不可用或工具箱安装失败。
+
 ## v1.0.2 — 2026-12-20
 
 ### 新增原生后端守卫
