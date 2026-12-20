@@ -5,7 +5,7 @@
 
 把 **中文本地化**、**agarmor 无限N代破甲** 与 **地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
 
-> 工具箱版本 **v1.0.4** · 内置本地化引擎 2.41.3_002 · agarmor v3.5.0 · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.0.5** · 内置本地化引擎 2.41.3_002 · agarmor v3.5.0 · 地区解锁继任版 2.5.0-cn2420。
 
 ## 一条命令看状态
 
@@ -38,7 +38,7 @@ antigravity-toolbox verify
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.4.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.5.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1

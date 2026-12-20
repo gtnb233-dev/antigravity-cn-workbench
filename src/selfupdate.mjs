@@ -40,6 +40,18 @@ export function applyStagedToolbox(stagedDir, targetRoot = ROOT) {
   for (const ent of fs.readdirSync(stagedDir, { withFileTypes: true })) {
     if (skipTop.has(ent.name)) continue; const src = path.join(stagedDir, ent.name), dst = path.join(targetRoot, ent.name);
     if (ent.name === 'vendor') { for (const vend of fs.readdirSync(src, { withFileTypes: true })) { if (!vend.isDirectory()) continue; const vsrc = path.join(src, vend.name), vdst = path.join(dst, vend.name); fs.mkdirSync(vdst, { recursive: true }); for (const item of fs.readdirSync(vsrc, { withFileTypes: true })) { if ((vend.name === 'agarmor' && ['state', 'logs'].includes(item.name)) || item.name === '.git') continue; fs.cpSync(path.join(vsrc, item.name), path.join(vdst, item.name), { recursive: true, force: true }); copied++; } } continue; }
+    if (ent.name === 'scripts') {
+      // run-hidden.exe can be executing as the persistent proxy task's GUI-subsystem supervisor.
+      // Windows forbids overwriting its image: skip byte-identical files, defer changed ones to .next.
+      fs.mkdirSync(dst, { recursive: true });
+      for (const item of fs.readdirSync(src, { withFileTypes: true })) {
+        const s = path.join(src, item.name), d = path.join(dst, item.name);
+        if (item.isFile() && fs.existsSync(d)) { try { if (sha256File(s) === sha256File(d)) { copied++; continue; } } catch {} }
+        try { fs.cpSync(s, d, { recursive: true, force: true }); copied++; }
+        catch (e) { if (['EBUSY', 'EPERM', 'EPIPE', 'EACCES'].includes(e.code) && item.isFile()) { const next = d + '.next'; fs.copyFileSync(s, next); appendLog('self-update deferred locked file', { file: d, next, code: e.code }); copied++; } else throw e; }
+      }
+      continue;
+    }
     fs.cpSync(src, dst, { recursive: true, force: true }); copied++;
   }
   appendLog('self-update applied', { stagedDir, targetRoot, copied }); return { ok: true, copied, targetRoot };

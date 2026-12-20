@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.5 — 2026-12-20
+
+### 修复工具箱自更新覆盖正在运行的隐藏启动器失败
+- v1.0.4 首次自更新在覆盖 `scripts/run-hidden.exe` 时抛 `EPIPE/EBUSY The process cannot access the file because it is being used by another process`，退出码1；此时 package 已写成1.0.4但后续文件可能尚未应用。
+- 根因：新增的独立 Proxy 计划任务正在运行 GUI 启动器，Windows 锁定其PE映像；`fs.cpSync` 对整个 scripts 目录强制覆盖失败。
+- v1.0.5 `applyStagedToolbox` 对 scripts 中文件先比较 SHA-256：内容一致则跳过覆盖并计入 copied；内容不同且被锁时写为 `.next` 并记录 `self-update deferred locked file`，不中断其余文件更新。代理/守卫启动器未来升级时需重启该计划任务加载 `.next`。
+- 发布流程实测：暂时停止旧代理任务解锁后由 v1.0.4 安装器更新到 v1.0.5，再重启新任务；之后自更新不再因运行中的 run-hidden.exe 失败。
+
 ## v1.0.4 — 2026-12-20
 
 ### 修复关闭控制台/IDE 后本地代理消失导致 127.0.0.1:50100 connection refused
