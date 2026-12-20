@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.0.1 — 2026-12-20
+
+修复官方安装器报 `Failed to uninstall old application files. Please try running the installer again.: 2` 的问题，并打通真实官方重装/升级路径。
+
+### 根因
+- electron-builder NSIS 安装新版前会先调用旧版自带的 Uninstall Antigravity.exe；本机该旧卸载器在存在工具箱/agarmor 改动、只读冻结或残留句柄的旧安装上返回退出码 2，官方安装器便停在错误对话框。
+- v1.0.0 直接调用官方安装器，因此演练时弹出了该对话框；自动回滚本身有效，但受控升级不应触发旧卸载器。
+
+### v1.0.1 修复
+- 升级前导出旧卸载注册表到快照目录，再将整个旧安装目录原子改名为同盘 staging 备份，并临时移除旧卸载注册项。
+- 官方安装器改为干净的全新 /S /currentuser 安装，不再执行旧卸载器；安装成功后才进入三模块重建。
+- 重建启用 agarmor binary 层：从真实官方 pristine language_server.exe（SHA-256 2d697d32…073c）重建装甲、再本地化、再地区解锁。
+- 任一步失败：把失败的新目录移走、将旧安装目录改回原名、恢复卸载注册表并恢复快照、重启应用。
+- 只有新安装三模块验证全部通过后才删除 staging 旧目录。
+
+### 实测
+- 真实官方 2.42.0 安装包干净安装 exit 0（约14.96秒），生成官方原件 app.asar bbf8e02c…、language_server.exe 2d697d32…。
+- 工具箱随后重建完整三模块：app.asar b939bec5…、PE b421ab99…、app-update.yml 0eeaeccf…；16/16 绿，原历史库 cached 93、auth valid、模型请求正常。
+- 之后用 GitHub Release v1.0.1 对已装 v1.0.0 做真实自更新校验。
+
 ## v1.0.0 — 2026-12-20
 
 首个公开整合版本，验证主机 Antigravity 2.42.0 x64 原生 Windows 后端。

@@ -88,7 +88,7 @@ export async function repairAll(opts = {}) {
     } catch (e) { push('officialBaseCheck', { warning: String(e.message || e) }); }
     const agcfg = configureAgarmor(); push('agarmorConfig', agcfg);
     push('agarmorEnsureStart', { version: before.host.version, supported: before.host.supported });
-    let r = agarmorInstall(true, ['--layer=baseline,rules,hooks,ide,update']);
+    let r = agarmorInstall(true, ['--layer=baseline,rules,hooks,ide,binary,update']);
     let text = (r.stdout + r.stderr).trim(); push('agarmorInstall', { exitCode: r.status, tail: text.slice(-1200) });
     // Ensure binary layer separately; an already-armored incompatible shape stays untouched unless safe.
     let ag = agarmorStatus(); push('agarmorAfter', { exitCode: ag.exitCode, layers: ag.data?.layers ? { binary: ag.data.layers.binary, ide: ag.data.layers.ide, hooks: ag.data.layers.hooks } : null });
