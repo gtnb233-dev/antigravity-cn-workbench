@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.4 — 2026-12-20
+
+### 修复关闭控制台/IDE 后本地代理消失导致 127.0.0.1:50100 connection refused
+- 根因：此前 agarmor divert 代理是工具箱 CLI 的后代进程，而 CLI 运行在控制台宿主/IDE 的进程树中；关闭该客户端，Windows 作业对象/进程树回收会把 node 代理一起终止，Antigravity 仍在运行但 50100 已无人监听。原生守卫只检查 wsl_state，没有检查代理存活，所以未能恢复。
+- 新增独立计划任务 **Antigravity-CN-Toolbox-Proxy**：隐藏 WinExe 启动器 run-hidden.exe 以 --wait 模式启动 `node vendor/agarmor/bin/agarmor.mjs divert run --port=<配置端口>`，父进程是 Task Scheduler 的 svchost，而非任何终端、DSH、IDE 或 Antigravity。登录即启动、失败自动重启、不限运行时长，全程无控制台窗口。
+- run-hidden.exe 增加 `--wait`：等待被监督的长驻进程并返回其退出码，自身保持 GUI 子系统不产生 black console。
+- NativeGuard 每分钟除检查 WSL 偏好外，还检查 50100 TCP 监听；发现被关闭立即 Start-ScheduledTask 拉起独立代理，不要求关闭或重启 Antigravity。
+- repairIfNeeded 增加服务级自愈：Antigravity 运行中而仅代理掉线时立即 ensureDivert，不再因为应用运行而整体 deferred。
+- ensureDivert 优先用计划任务启动并等待端口监听，计划任务未注册时才回退直接启动。autostart install 注册并启动三个任务：Ensure、NativeGuard、Proxy；remove 全部清理。
+
+### 实测
+- 原故障复现：关闭控制台宿主后 50100 无监听、Antigravity 原生 PID25016仍运行，截图报 connection refused。
+- 改成 Task Scheduler 启动后：代理 PID5972 的父为 run-hidden.exe15476、祖父 svchost.exe2720。
+- 强杀代理 PID5972 并确认50100关闭，再触发隐藏 NativeGuard：日志 `divert supervised`/`guard proxy self-heal`，新代理 PID19412，父 run-hidden15488、祖父 svchost2720，LastTaskResult=Running。
+- 重启 Antigravity 新主进程 PID20408，代理仍为 PID19412 未变，证明独立于应用与控制器；代理日志 loadCodeAssist/fetchUserInfo/listExperiments/fetchAvailableModels 全部200，语言服务 cached93、auth valid、verify16/16。
+
 ## v1.0.3 — 2026-12-20
 
 ### 修复计划任务每分钟闪出 cmd/Node 黑窗

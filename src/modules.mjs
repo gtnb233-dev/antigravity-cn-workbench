@@ -67,10 +67,22 @@ export async function ensureDivert({ port = 50100, restartIfForeign = false } = 
     if (isAgarmor && (isVendored || !restartIfForeign)) return { ok: true, already: true, owner: ownerInfo, vendored: isVendored };
     if (isAgarmor) { runPwsh("Stop-Process -Id " + pid + " -Force -ErrorAction SilentlyContinue", { timeout: 10000 }); await new Promise(r => setTimeout(r, 1200)); }
   }
+  // Preferred: start the endpoint proxy under Windows Task Scheduler (parent = svchost).
+  // A proxy spawned directly from this CLI is a descendant of the controlling terminal/IDE and
+  // dies when that IDE closes. The supervised task is independent and logs on with the user.
+  const cfg = readConfig(); const proxyTask = cfg.autostart?.proxyTaskName || 'Antigravity-CN-Toolbox-Proxy';
+  const probe = runPwsh("$t=Get-ScheduledTask -TaskName '" + proxyTask + "' -ErrorAction SilentlyContinue; if($t){'yes|'+$t.State}else{'no'}", { timeout: 12000 });
+  const probeText = (probe.stdout || '').trim(); const hasTask = probeText.startsWith('yes|');
+  if (hasTask) {
+    if (probeText.includes('|Running')) { runPwsh("Stop-ScheduledTask -TaskName '" + proxyTask + "' -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800", { timeout: 10000 }); }
+    const st = runPwsh("Start-ScheduledTask -TaskName '" + proxyTask + "'; 'ok'", { timeout: 12000 });
+    let up = false; for (let i = 0; i < 50; i++) { up = await tcpOpen(port); if (up) break; await new Promise(r2 => setTimeout(r2, 300)); }
+    if (up) { appendLog('divert supervised', { port, task: proxyTask, previousOwner: ownerInfo }); return { ok: true, already: false, supervised: true, task: proxyTask, previousOwner: ownerInfo, startExit: st.status, output: (st.stdout + st.stderr).trim().slice(-400) }; }
+  }
   const r = run(process.execPath, [agarmorCli(), 'divert', 'start'], { timeout: 30000, env: proxyEnv() });
   for (let i = 0; i < 30; i++) { if (await tcpOpen(port)) break; await new Promise(r2 => setTimeout(r2, 300)); }
   const up = await tcpOpen(port);
-  return { ok: up, already: false, previousOwner: ownerInfo, startExit: r.status, output: (r.stdout + r.stderr).trim().slice(-800) };
+  return { ok: up, already: false, supervised: false, previousOwner: ownerInfo, startExit: r.status, output: (r.stdout + r.stderr).trim().slice(-800) };
 }
 
 export function stopDivert(port = 50100) {

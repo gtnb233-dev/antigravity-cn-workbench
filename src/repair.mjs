@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ROOT, appRoot, resourcesDir, asarPath, hostBinary, updateYml, antigravityExe, wslStatePath, userDataDir, STATE_DIR, readConfig, readHostVersion, exists, ensureDir, readJson, writeJson, sha256File, copyFileDurable, loadState, saveState, runPwsh, sleep, appendLog, proxyEnv, cmpVersion, run, asarHas, readAsarBytes } from './core.mjs';
-import { agarmorDir, agarmorCli, agarmorStatus, agarmorEnsure, agarmorInstall, ensureDivert, stopDivert, stopAntigravity, processRunning, localizationStatus, runLocalizationInstall, regionStatus, regionInstall, combinedStatus, parseJsonLoose } from './modules.mjs';
+import { tcpOpen, agarmorDir, agarmorCli, agarmorStatus, agarmorEnsure, agarmorInstall, ensureDivert, stopDivert, stopAntigravity, processRunning, localizationStatus, runLocalizationInstall, regionStatus, regionInstall, combinedStatus, parseJsonLoose } from './modules.mjs';
 
 export const snapshotsDir = () => path.join(STATE_DIR, 'snapshots');
 const hostFiles = () => [
@@ -47,11 +47,18 @@ export function ensureNativeMode() {
   return { native: true, changed: !already, path: p };
 }
 
-export function ensureNativeGuard() {
+export async function ensureNativeGuard() {
   // Lightweight periodic guard: Antigravity's bottom-left backend switcher persists a non-empty
   // distro. The original conversation store is native-only, so revert accidental WSL switches.
   const raw = readJson(wslStatePath(), null);
-  if (!raw || !raw.distro) return { ok: true, noop: true, native: true };
+  if (!raw || !raw.distro) {
+    const cfg0 = readConfig(); const port0 = cfg0.modules.agarmor.port || 50100;
+    if (!(await tcpOpen(port0))) {
+      const d = await ensureDivert({ port: port0 }); appendLog('guard proxy self-heal', { ok: d.ok, supervised: d.supervised || false, task: d.task || null });
+      return { ok: d.ok, proxyRepair: true, supervised: d.supervised || false, task: d.task || null };
+    }
+    return { ok: true, noop: true, native: true };
+  }
   const from = raw.distro;
   appendLog('native guard engaged', { from, action: 'stop WSL instance, restore native preference, relaunch' });
   if (processRunning()) stopAntigravity();
@@ -127,6 +134,8 @@ export async function repairAll(opts = {}) {
 export async function repairIfNeeded(opts = {}) {
   const before = await combinedStatus(); const stored = loadState().installedHostVersion; const healthy = moduleChecksPass(before.checks) && stored === before.host.version;
   if (healthy) { await ensureDivert({ port: readConfig().modules.agarmor.port || 50100 }); ensureNativeMode(); if (opts.quiet) return { ok: true, noop: true, hostVersion: before.host.version }; const cur = await combinedStatus(); return { ok: true, noop: true, hostVersion: before.host.version, checks: summarizeChecks(cur.checks) }; }
+  // Service-only self-heal: never require the user to close Antigravity or the controlling IDE when the local endpoint proxy disappears. The proxy is independently supervised by Task Scheduler.
+  if (processRunning() && before.checks.nativeBackend && before.checks.divert === false) { const d = await ensureDivert({ port: readConfig().modules.agarmor.port || 50100 }); appendLog('service self-heal', { reason: 'divert endpoint was down while Antigravity running', ok: d.ok, supervised: d.supervised || false, task: d.task || null }); if (d.ok) return { ok: true, serviceRepair: true, restarted: ['agarmorDivert'], hostVersion: before.host.version, checks: summarizeChecks(before.checks) }; }
   if (processRunning() && opts.afterUpdate !== true) return { ok: true, deferred: true, reason: 'Antigravity is running; repair deferred until exit/logon', hostVersion: before.host.version, checks: summarizeChecks(before.checks) };
   return repairAll({ ...opts, reason: opts.reason || (stored && stored !== before.host.version ? 'host-version-changed' : 'self-heal'), force: true });
 }

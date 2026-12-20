@@ -10,15 +10,19 @@ class Program {
     static int Main(string[] args) {
         if (args.Length < 1) return 2;
         try {
+            bool wait = false; int start = 0;
+            if (args[0] == "--wait") { wait = true; start = 1; }
+            if (args.Length <= start) return 2;
             ProcessStartInfo psi = new ProcessStartInfo();
-            psi.FileName = args[0];
+            psi.FileName = args[start];
             StringBuilder sb = new StringBuilder();
-            for (int i = 1; i < args.Length; i++) { if (i > 1) sb.Append(' '); sb.Append(Quote(args[i])); }
+            for (int i = start + 1; i < args.Length; i++) { if (i > start + 1) sb.Append(' '); sb.Append(Quote(args[i])); }
             psi.Arguments = sb.ToString();
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WindowStyle = ProcessWindowStyle.Hidden;
-            Process.Start(psi);
+            Process p = Process.Start(psi);
+            if (wait && p != null) { p.WaitForExit(); return p.ExitCode; }
             return 0;
         } catch (Exception) { return 1; }
     }
