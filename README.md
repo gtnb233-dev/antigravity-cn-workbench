@@ -5,7 +5,7 @@
 
 把 **中文本地化**、**agarmor 无限N代破甲** 与 **地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
 
-> 工具箱版本 **v1.0.6** · 内置本地化引擎 2.41.3_002 · agarmor v3.5.1 · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.0.7** · 内置本地化引擎 2.41.3_002 · agarmor v3.5.1 · 地区解锁继任版 2.5.0-cn2420。
 
 ## 一条命令看状态
 
@@ -38,7 +38,7 @@ antigravity-toolbox verify
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.6.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.7.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1
@@ -153,7 +153,8 @@ antigravity-toolbox update --antigravity-only --apply
 
 - 每次强制安装/升级前自动快照，默认保留最近 4 份，`snapshot list` 可查。
 - `rollback latest` 会清除 app-update.yml 只读属性并恢复 asar、PE、备份与模式配置。
-- v1.0.6 内置 agarmor v3.5.1：Windows 上启动代理、看守、任务查询、反编译/更新冻结等命令行子进程统一带 `windowsHide: true`；`divert watchdog` 改为纯 HTTP 探活，不再调用 `netstat` 或派生控制台子进程。该修复通过上游防闪窗静态回归守卫锁死；工具箱的独立 Proxy 计划任务、原生后端守卫与三模块合并顺序保持不变。
+- v1.0.7 修复发布包完整性：完整纳入 agarmor v3.5.1 的 `src/state` 六个运行时源码模块，发布前逐文件校验官方清单与 SHA-256；v1.0.6 内置的防 Windows 子进程闪窗改动全部保留。
+- v1.0.6（已撤回）尝试内置 agarmor v3.5.1：Windows 上启动代理、看守、任务查询、反编译/更新冻结等命令行子进程统一带 `windowsHide: true`；`divert watchdog` 改为纯 HTTP 探活，不再调用 `netstat` 或派生控制台子进程。工具箱的独立 Proxy 计划任务、原生后端守卫与三模块合并顺序保持不变。
 - v1.0.4 起代理由独立计划任务 `Antigravity-CN-Toolbox-Proxy` 托管（隐藏 WinExe `run-hidden.exe --wait` 启动 `agarmor divert run --port=50100`），父进程链为 Task Scheduler 的 svchost，不隶属于任何控制台、DSH 或 IDE；关闭控制器不会停掉 Antigravity 的本地端点。隐藏 NativeGuard 每分钟检查端口，代理被杀也会在下一轮自动拉起，Antigravity 运行中无需退出。
 - 原生 Windows 模式由 `%APPDATA%\Antigravity\wsl_state.json` 的 `{"distro":""}` 锁定；自愈和启动器都会重写。v1.0.2 起注册 `Antigravity-CN-Toolbox-NativeGuard` 每分钟轻量守卫：若在左下角切换器误选了 WSL，会关闭该 WSL 实例并自动重启回原生 Windows（原对话库所在后端）。v1.0.3 将 Ensure/NativeGuard 改为由无控制台的 `scripts/run-hidden.exe`（WinExe）启动，不再出现任何 cmd/Node 黑窗闪烁。WSL 连接按钮是上游界面功能，但本工具箱的会话库/补丁以原生 Windows 为唯一受支持后端，不建议使用 WSL 连接。
 - 用户原历史库位于 `%USERPROFILE%\.gemini\antigravity`，工具箱只在恢复流程中诊断它，不迁移、不删除对话。

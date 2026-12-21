@@ -1,0 +1,3 @@
+# Preserve upstream vendored bytes exactly in Git blobs and release archives.
+# Vendor archives may mix LF and CRLF; host core.autocrlf must not rewrite them.
+vendor/agarmor/** -text

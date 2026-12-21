@@ -1,5 +1,8 @@
-state/
-logs/
+# Only runtime state at the repository root is ignored.
+# A generic state/ rule also hides vendor/agarmor/src/state/*.mjs source modules
+# from Git and from release ZIPs, even though local tests still see them on disk.
+/state/
+/logs/
 vendor/agarmor/state/
 vendor/agarmor/logs/
 node_modules/

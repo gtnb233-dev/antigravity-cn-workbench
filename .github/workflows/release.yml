@@ -34,8 +34,11 @@ jobs:
         shell: pwsh
         run: |
           npm run test:toolbox
+          if ($LASTEXITCODE -ne 0) { throw "Toolbox tests failed: exit $LASTEXITCODE" }
           npm run test:armor
+          if ($LASTEXITCODE -ne 0) { throw "Vendored armor tests failed: exit $LASTEXITCODE" }
           python -m unittest discover -s vendor/region/tests
+          if ($LASTEXITCODE -ne 0) { throw "Region tests failed: exit $LASTEXITCODE" }
       - name: Build immutable ZIP from Git tree
         shell: pwsh
         run: |
@@ -47,9 +50,13 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $zip = "dist/antigravity-cn-toolbox-v$version.zip"
           git archive --format=zip --prefix="antigravity-cn-toolbox-v$version/" -o $zip $tag
+          if ($LASTEXITCODE -ne 0) { throw "git archive failed: exit $LASTEXITCODE" }
+          python scripts/verify-release-archive.py $zip $version
+          if ($LASTEXITCODE -ne 0) { throw "Release archive closure verification failed: exit $LASTEXITCODE" }
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
           "$hash  antigravity-cn-toolbox-v$version.zip" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt
+          if (-not (Select-String -LiteralPath dist/SHA256SUMS.txt -SimpleMatch "$hash  antigravity-cn-toolbox-v$version.zip" -Quiet)) { throw "SHA256SUMS.txt verification failed" }
       - name: Publish GitHub Release
         shell: pwsh
         env:
@@ -61,6 +68,8 @@ jobs:
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $zip dist/SHA256SUMS.txt --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Release asset upload failed: exit $LASTEXITCODE" }
           } else {
             gh release create $tag $zip dist/SHA256SUMS.txt --title "Antigravity CN Workbench $tag" --generate-notes --verify-tag
+            if ($LASTEXITCODE -ne 0) { throw "Release creation failed: exit $LASTEXITCODE" }
           }

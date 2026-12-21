@@ -1,6 +1,19 @@
 # Changelog
 
+## v1.0.7 — 2026-12-21
+
+### 修复发布包漏掉 agarmor 运行时模块，并让发布流水线对测试失败硬停
+- 问题：`v1.0.6` 发布后 GitHub Actions CI 报 `ERR_MODULE_NOT_FOUND`，无法找到 `vendor/agarmor/src/state/backups.mjs`。根因是仓库根 `.gitignore` 的泛匹配 `state/` 同时命中了源码目录 `vendor/agarmor/src/state/`；本地解包文件存在所以测试通过，但 Git 从未跟踪其中 `backups.mjs`、`crash.mjs`、`hookbudget.mjs`、`lock.mjs`、`settle.mjs`、`stamp.mjs`，`git archive` 生成的发行 ZIP 因此缺少核心模块。
+- 忽略规则改为只忽略仓库根 `/state/`、`/logs/`，运行时 `vendor/agarmor/state/` 与 `vendor/agarmor/logs/` 继续显式忽略；将 6 个源码模块纳入 Git 索引，`vendor/agarmor` 受跟踪文件由 259 增至 265。
+- 新增离线发布闭包回归 `tests/armor-closure.test.mjs` 与上游清单 `tests/agarmor-v3.5.1-upstream.json`：核对 265 个文件名集合、逐文件 SHA-256（定制配置单独锁定哈希），有 `.git` 时还比对 `git ls-files` 索引，磁盘有而 Git 没跟踪即失败。
+- 新增 `.gitattributes` 对 `vendor/agarmor/**` 设置 `-text` 并重新入库原始字节：上游归档混用 LF/CRLF，禁止宿主 `core.autocrlf` 改写索引与 ZIP 内容；本机真实验证曾发现归档中 `agarmor.config.json` 与 `tests/v35-upgrades.test.mjs` 被转成 CRLF，已修正并逐个校验 265 个文件 SHA-256。
+- 新增 `scripts/verify-release-archive.py`：对即将上传的 ZIP 逐文件校验 CRC 与内容哈希、工具包版本及内置 agarmor 版本。Release 工作流现在检查每条 Node/Python/Git/GitHub CLI 命令的 `$LASTEXITCODE`，任何检查或打包失败都不会进入上传步骤。
+- 处置：已公开的缺陷版 `v1.0.6` 下载次数为 0，删除对应 Release 与标签；修正版重新以 `v1.0.7` 发布并从在线 Release 真自更新到本机进行验收。
+- 保留：所有 v1.0.6 的 agarmor v3.5.1 上游更新与本地定制配置均不变。
+
 ## v1.0.6 — 2026-12-21
+
+> 已撤回：此版本的 Git 与发行 ZIP 缺少 `vendor/agarmor/src/state/*.mjs`，请使用 v1.0.7。
 
 ### 内置 agarmor 升级到 v3.5.1，修复 Windows 后台命令行闪窗风险
 - 上游来源：用户提供 `E:\ROM\Antigravity-Armor-Break-v3.5.1.zip`；与 GitHub Release v3.5.1 官方资产的 `sha256` 摘要一致：`1da0a92ec280263cb2c1a40449cc1241745f93bae6b7b24c7319a77076a09b2a`（2,544,352 B）。
@@ -96,4 +109,3 @@
 ### 已知边界
 - 本版本只对 2.42.0 做完整端到端声明；未来大版本若改变 PE 判定代码，需要继任者更新 region 签名/适配规则并通过 GitHub Release 分发。
 - 实际账号可用性依赖受支持地区的网络出口（本机 FlClash US 节点）。
-
