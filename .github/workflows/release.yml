@@ -33,7 +33,8 @@ jobs:
       - name: Tests before packaging
         shell: pwsh
         run: |
-          node --test --test-concurrency=1 tests/*.test.mjs
+          npm run test:toolbox
+          npm run test:armor
           python -m unittest discover -s vendor/region/tests
       - name: Build immutable ZIP from Git tree
         shell: pwsh

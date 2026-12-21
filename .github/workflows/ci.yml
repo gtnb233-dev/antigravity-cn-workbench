@@ -24,7 +24,10 @@ jobs:
           python-version: "3.12"
       - name: Node toolbox tests
         shell: pwsh
-        run: node --test --test-concurrency=1 tests/*.test.mjs
+        run: npm run test:toolbox
+      - name: Vendored armor regression tests
+        shell: pwsh
+        run: npm run test:armor
       - name: Region unlock regression tests
         shell: pwsh
         run: python -m unittest discover -s vendor/region/tests -v

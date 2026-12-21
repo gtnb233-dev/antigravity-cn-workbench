@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.6 — 2026-12-21
+
+### 内置 agarmor 升级到 v3.5.1，修复 Windows 后台命令行闪窗风险
+- 上游来源：用户提供 `E:\ROM\Antigravity-Armor-Break-v3.5.1.zip`；与 GitHub Release v3.5.1 官方资产的 `sha256` 摘要一致：`1da0a92ec280263cb2c1a40449cc1241745f93bae6b7b24c7319a77076a09b2a`（2,544,352 B）。
+- 上游实际变更：`divert start` 及 `alive` / `hostfind` / `launch` / `binary` / `update` 等 Windows 命令行子进程调用补 `windowsHide: true`；`divert watchdog` 从 `netstat` 端口探测改为纯 HTTP `/agarmor_alive` 探活，零子进程；新增防闪窗静态回归测试。
+- 同步范围：`vendor/agarmor` 的 6 个核心源码文件、`package.json`、`README.md`、`tests/v35-upgrades.test.mjs` 更新到 v3.5.1；265 个上游归档文件逐字节核对，无新增、删除或非预期改动。`profiles`、binary/IDE 载荷、hooks、本地化与地区解锁文件未改动。
+- 定制保留：`agarmor.config.json` 保留工具箱写的 `divert.port=50100`、`divert.proxy=http://127.0.0.1:7890`、`freeze.enabled=true`（SHA-256 `49a6ea8475e81bbcdb235d9d4deb4934f77106ecbeaed51753686b0a2788b9a3`），不被归档默认空 proxy 覆盖。
+- 元数据与回归：`toolbox.config.json` 的 `modules.agarmor.bundledVersion`、工具箱 `package.json` 升至 v1.0.6；`npm test` 先跑工具箱测试再跑内置 agarmor 全量测试；CI 与 Release 增加独立的内置 armor 回归步骤，永续执行上游防闪窗守卫。
+- 跨平台测试引导：上游 ZIP 自带空的 `state/` 与 `logs/`，Git 不跟踪空目录；新增 `scripts/run-armor-tests.mjs` 在测试前重建这两个已忽略的运行目录，再以 `vendor/agarmor` 为 cwd 启动测试，不修改任何上游测试源码。
+- 已装实例更新：保留 `state`、`logs` 与 `vendor/agarmor/state`，替换程序文件后重启独立隐藏代理任务，使运行中的 node 重新加载 v3.5.1；应用本体、中文汉化、解锁 PE、`app.asar` 与用户历史库无需重建。
+
 ## v1.0.5 — 2026-12-20
 
 ### 修复工具箱自更新覆盖正在运行的隐藏启动器失败

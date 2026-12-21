@@ -1,6 +1,6 @@
 {
   "name": "antigravity-cn-toolbox",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "type": "module",
   "description": "Unified maintenance toolbox for Antigravity: Chinese localization, agarmor, region unlock, guarded updates and self-healing.",
@@ -11,7 +11,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test": "npm run test:toolbox && npm run test:armor",
+    "test:toolbox": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:armor": "node scripts/run-armor-tests.mjs",
     "check": "node bin/antigravity-toolbox.mjs check-update --offline --json",
     "status": "node bin/antigravity-toolbox.mjs status",
     "verify": "node bin/antigravity-toolbox.mjs verify"
