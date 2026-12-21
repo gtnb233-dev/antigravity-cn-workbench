@@ -109,7 +109,35 @@ export async function localizationStatus(cfg = readConfig()) {
   const prefRootOk = Boolean(pref && pref.repoRoot && path.resolve(pref.repoRoot).toLowerCase() === bakedRoot);
   const expectedLocale = cfg.modules?.localization?.locale === 'tw' ? 'zh-TW' : 'zh-CN';
   const localeOk = Boolean(pref && pref.locale === expectedLocale);
-  return { status: 'ok', asarExists: exists(asar), hasPayload, pref, prefRootOk, localeOk, ready: hasPayload && prefRootOk && localeOk };
+  const packedVersion = readJson(path.join(localizationDir(), 'package.json'), {}).version || null;
+  const packedCurrent = Boolean(pref && pref.packVersion === packedVersion);
+  const runtime = { packedVersion, prefPackVersion: pref?.packVersion || null, packedCurrent, safeMode: Boolean(pref && pref.safeMode === true), pending: Boolean(pref?.probation?.pending), failures: Number.isInteger(pref?.probation?.failures) && pref.probation.failures >= 0 ? pref.probation.failures : 0 };
+  // The runtime keeps safeMode in the preference file between launches. Its presence
+  // means the Chinese UI is disabled even when the ASAR payload is intact.
+  // Both the active preference entry and the installed payload must be on the
+  // same pack revision; a fresh pack may not inherit an old pack's "healthy" flag.
+  runtime.active = Boolean(pref && prefRootOk && localeOk && packedCurrent && !runtime.safeMode);
+  return { status: 'ok', asarExists: exists(asar), hasPayload, pref, prefRootOk, localeOk, runtime, ready: hasPayload && prefRootOk && localeOk && packedCurrent && !runtime.safeMode };
+}
+
+// Called only by an explicit repair while Antigravity is stopped. Reset the
+// probation lease so the freshly launched, updated runtime gets to handshake.
+// Snapshot/rollback covers the previous preference file.
+export function resetLocalizationProbation() {
+  const file = path.join(process.env.APPDATA || '', 'Antigravity', 'localization-prefs.json');
+  const prefs = readJson(file, null);
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) return { changed: false, reason: 'preference file missing or invalid' };
+  const key = Object.keys(prefs).find(k => k.toLowerCase() === appRoot().toLowerCase());
+  const entry = key ? prefs[key] : null;
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { changed: false, reason: 'no entry for current installation' };
+  const wasLatched = entry.safeMode === true || Boolean(entry.probation?.pending) || Number(entry.probation?.failures || 0) > 0;
+  if (!wasLatched) return { changed: false, safeMode: false, failures: 0 };
+  const packedVersion = readJson(path.join(localizationDir(), 'package.json'), {}).version || null;
+  const previous = { safeMode: Boolean(entry.safeMode), probation: entry.probation || null, packVersion: entry.packVersion || null };
+  const next = { ...prefs, [key]: { ...entry, packVersion: packedVersion, safeMode: false, probation: { pending: false, failures: 0 } } };
+  fs.writeFileSync(file, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  appendLog('localization probation reset', previous);
+  return { changed: true, file, previous, safeMode: false, failures: 0 };
 }
 
 export function runLocalizationInstall({ noKill = true } = {}) {
@@ -169,7 +197,7 @@ export async function combinedStatus() {
     host: { root: appRoot(), version, supported, native: n.native, originalStore: n.originalStoreExists, originalSummaries: n.originalSummariesExists, originalBackup: n.originalBackupExists },
     modules: { localization: l, agarmor: { layers, raw: a.data, exitCode: a.exitCode }, region: r },
     services: { flclash7890: fl, agarmor50100: ag },
-    checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, localized: l.hasPayload, payloadBuiltIntoCurrentRoot: l.prefRootOk, locale: l.localeOk, agarmorEndpoint: Boolean(layers.ide?.local), agarmorBadge: Boolean(layers.ide?.badged), agarmorBothLabels: ideBadge, agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
+    checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, localized: l.hasPayload, payloadBuiltIntoCurrentRoot: l.prefRootOk, locale: l.localeOk, localizationRuntime: Boolean(l.runtime?.active), agarmorEndpoint: Boolean(layers.ide?.local), agarmorBadge: Boolean(layers.ide?.badged), agarmorBothLabels: ideBadge, agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
   };
 }
 function cmpLoose(a, b) { const aa = String(a).split('.').map(Number), bb = String(b).split('.').map(Number); const n = Math.max(aa.length, bb.length, 3); for (let i = 0; i < n; i++) { const d = (aa[i] || 0) - (bb[i] || 0); if (d) return d > 0 ? 1 : -1; } return 0; }

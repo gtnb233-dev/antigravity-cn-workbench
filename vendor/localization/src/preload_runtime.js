@@ -4531,9 +4531,17 @@
                 changed = true;
             }
         }
+        const leavingSafeMode = safeMode === true && nextPrefs.safeMode === false && safeMode !== nextPrefs.safeMode;
         if (typeof nextPrefs.safeMode === 'boolean' && safeMode !== nextPrefs.safeMode) {
             safeMode = nextPrefs.safeMode;
             changed = true;
+        }
+        if (leavingSafeMode) {
+            // A renderer that was idle in safe mode has not acknowledged this
+            // re-enabled pack yet; start a fresh bounded handshake attempt.
+            healthProbeAcknowledged = false;
+            healthProbeAttempts = 0;
+            scheduleHealthProbe(250);
         }
         if (!changed) return;
 
@@ -4570,17 +4578,41 @@
         }
     } catch (e) {}
 
-    let healthProbeScheduled = false;
-    function scheduleHealthProbe() {
-        if (healthProbeScheduled || !ipcRenderer || safeMode) return;
-        healthProbeScheduled = true;
-        setTimeout(() => {
-            if (safeMode || typeof document === 'undefined' || !document.body) return;
+    let healthProbeTimer = null;
+    let healthProbeAcknowledged = false;
+    let healthProbeAttempts = 0;
+    const HEALTH_PROBE_MAX_ATTEMPTS = 120;
+    function scheduleHealthProbe(delay = 1500) {
+        if (healthProbeTimer !== null || healthProbeAcknowledged || !ipcRenderer || safeMode) return;
+        healthProbeTimer = setTimeout(() => {
+            healthProbeTimer = null;
+            if (safeMode || healthProbeAcknowledged) return;
+            const domReady = typeof document !== 'undefined' && Boolean(document.body || document.documentElement);
+            if (!domReady) {
+                if (healthProbeAttempts < HEALTH_PROBE_MAX_ATTEMPTS) {
+                    healthProbeAttempts += 1;
+                    scheduleHealthProbe(250);
+                }
+                return;
+            }
+            const retry = () => {
+                if (safeMode || healthProbeAcknowledged || healthProbeAttempts >= HEALTH_PROBE_MAX_ATTEMPTS) return;
+                healthProbeAttempts += 1;
+                scheduleHealthProbe(250);
+            };
             try {
                 const p = ipcRenderer.invoke('ag-cn:mark-healthy');
-                if (p && typeof p.catch === 'function') p.catch(() => {});
-            } catch (e) {}
-        }, 1500);
+                if (p && typeof p.then === 'function') {
+                    p.then((res) => {
+                        if (res && res.ok) healthProbeAcknowledged = true;
+                        else retry();
+                    }).catch(retry);
+                }
+            } catch (e) {
+                retry();
+            }
+        }, delay);
+        if (healthProbeTimer && typeof healthProbeTimer.unref === 'function') healthProbeTimer.unref();
     }
 
     if (ipcRenderer) {

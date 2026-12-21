@@ -6,7 +6,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { cmpVersion, normalizeVersion, readAsarBytes, asarHas, sha256, sha256File, parseArgs, readConfig, ROOT, run } from '../src/core.mjs';
-import { parseYml } from '../src/modules.mjs';
+import { parseYml, localizationStatus, resetLocalizationProbation } from '../src/modules.mjs';
 import { checkAntigravityUpdate } from '../src/updates.mjs';
 import { stageToolboxUpdate, applyStagedToolbox } from '../src/selfupdate.mjs';
 
@@ -15,7 +15,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agy-toolbox-test-'));
 test('repository metadata and config are valid', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')); const cfg = readConfig();
   assert.equal(pkg.name, 'antigravity-cn-toolbox'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(cfg.modules.agarmor.bundledVersion, '3.5.1'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
+  assert.equal(cfg.modules.agarmor.bundledVersion, '3.5.1'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); const locPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'localization', 'package.json'), 'utf8')); assert.equal(locPkg.version, '2.41.3_003'); assert.equal(cfg.modules.localization.bundledVersion, locPkg.version); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
   const armorPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'package.json'), 'utf8')); assert.equal(armorPkg.name, 'agarmor'); assert.equal(armorPkg.version, cfg.modules.agarmor.bundledVersion);
   const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true);
   for (const rel of ['bin/antigravity-toolbox.mjs','vendor/localization/localization_engine.js','vendor/agarmor/bin/agarmor.mjs','vendor/region/bin/agy-unlock-2.42.0.exe']) assert.ok(fs.existsSync(path.join(ROOT, rel)), rel);
@@ -31,7 +31,7 @@ test('parseArgs handles aliases and valued switches', () => {
 
 function makeAsar(files) {
   const tree = { files: {} }; const chunks = []; let offset = 0;
-  for (const [name, body] of Object.entries(files)) { const b = Buffer.from(body); tree.files[name] = { size: b.length, offset: String(offset) }; chunks.push(b); offset += b.length; }
+  for (const [name, body] of Object.entries(files)) { const b = Buffer.from(body); const parts = name.split('/'); let node = tree.files; for (const part of parts.slice(0, -1)) node = (node[part] ||= { files: {} }).files; node[parts.at(-1)] = { size: b.length, offset: String(offset) }; chunks.push(b); offset += b.length; }
   const json = Buffer.from(JSON.stringify(tree)); const aligned = Math.ceil(json.length / 4) * 4; const pad = Buffer.alloc(aligned - json.length); const headerSize = 8 + aligned; const pre = Buffer.alloc(16); pre.writeUInt32LE(4, 0); pre.writeUInt32LE(headerSize, 4); pre.writeUInt32LE(headerSize - 4, 8); pre.writeUInt32LE(json.length, 12); return Buffer.concat([pre, json, pad, ...chunks]);
 }
 
@@ -66,4 +66,21 @@ test('toolbox self-update verifies SHA-256, extracts, validates version, and pre
     const res = applyStagedToolbox(staged.dir, target); assert.equal(res.ok, true); assert.equal(JSON.parse(fs.readFileSync(path.join(target, 'package.json'))).version, '9.9.9'); assert.equal(fs.readFileSync(path.join(target, 'NEW_FILE.txt'), 'utf8'), 'new'); assert.equal(fs.readFileSync(path.join(target, 'state', 'keep.json'), 'utf8'), '{"keep":true}'); assert.equal(fs.readFileSync(path.join(target, 'vendor', 'agarmor', 'state', 'snapshot.json'), 'utf8'), 'agstate');
     const badRel = { ...rel, archive: { ...rel.archive, digest: 'sha256:' + '0'.repeat(64) } }; await assert.rejects(() => stageToolboxUpdate(badRel, path.join(dir, 'badstage'), { proxy: '' }), /SHA-256 mismatch/);
   } finally { await new Promise(r => server.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('localization status fails closed on a persisted safeMode latch and explicit repair resets only the current installation probation', async () => {
+  const dir = tmp(); const app = path.join(dir, 'roaming-data', 'Programs', 'Antigravity'); const data = path.join(dir, 'roaming-data', 'Antigravity'); fs.mkdirSync(path.join(app, 'resources'), { recursive: true }); fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(app, 'resources', 'app.asar'), makeAsar({ 'dist/preload.js': '// ANTIGRAVITY CHINESE LOCALIZATION START\n// healthy payload' }));
+  const localization = path.join(ROOT, 'vendor', 'localization'); const current = JSON.parse(fs.readFileSync(path.join(localization, 'package.json'), 'utf8')).version;
+  const prefsFile = path.join(data, 'localization-prefs.json'); const key = app.toLowerCase(); const unrelated = { 'other-install': { locale: 'zh-TW', safeMode: true, probation: { pending: true, failures: 7 } } };
+  const pref = { locale: 'zh-CN', packVersion: '2.41.3_002', repoRoot: localization, safeMode: true, probation: { pending: false, failures: 2 }, customSetting: 'keep-me' };
+  fs.writeFileSync(prefsFile, JSON.stringify({ ...unrelated, [key]: pref }, null, 2) + '\n');
+  const oldApp = process.env.ANTIGRAVITY_TOOLBOX_APP_ROOT, oldData = process.env.APPDATA;
+  process.env.ANTIGRAVITY_TOOLBOX_APP_ROOT = app; process.env.APPDATA = path.join(dir, 'roaming-data');
+  try {
+    const before = await localizationStatus(); assert.equal(before.hasPayload, true); assert.equal(before.prefRootOk, true); assert.equal(before.localeOk, true); assert.equal(current, '2.41.3_003'); assert.equal(before.runtime.packedCurrent, false, 'old pack preferences are not current just because the new ASAR exists'); assert.equal(before.runtime.safeMode, true); assert.equal(before.runtime.failures, 2); assert.equal(before.runtime.active, false); assert.equal(before.ready, false, 'an intact ASAR must not mask a latched runtime');
+    const reset = resetLocalizationProbation(); assert.equal(reset.changed, true); const saved = JSON.parse(fs.readFileSync(prefsFile, 'utf8')); assert.equal(saved[key].packVersion, current); assert.equal(saved[key].safeMode, false); assert.deepEqual(saved[key].probation, { pending: false, failures: 0 }); assert.equal(saved[key].customSetting, 'keep-me'); assert.equal(saved[key].locale, 'zh-CN'); assert.deepEqual(saved['other-install'], unrelated['other-install']);
+    const after = await localizationStatus(); assert.equal(after.runtime.safeMode, false); assert.equal(after.runtime.active, true); assert.equal(after.ready, true); assert.equal(resetLocalizationProbation().changed, false, 'healthy preferences are not rewritten by later repairs');
+    const second = resetLocalizationProbation(); assert.equal(second.changed, false);
+  } finally { if (oldApp === undefined) delete process.env.ANTIGRAVITY_TOOLBOX_APP_ROOT; else process.env.ANTIGRAVITY_TOOLBOX_APP_ROOT = oldApp; if (oldData === undefined) delete process.env.APPDATA; else process.env.APPDATA = oldData; fs.rmSync(dir, { recursive: true, force: true }); }
 });

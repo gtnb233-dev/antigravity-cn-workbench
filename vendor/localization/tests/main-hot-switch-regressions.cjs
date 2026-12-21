@@ -17,29 +17,32 @@ const {
     patchUtilsJs
 } = require('../src/main_patches');
 
-function createMockElectron({ dialogResult = null } = {}) {
+function createMockElectron({ dialogResult = null, noWindows = false } = {}) {
     const handlers = new Map();
     const sentMessages = [];
     const openedPaths = [];
+    const appListeners = new Map();
     let quitCalled = false;
     let nextDialogResult = dialogResult;
+    const windows = noWindows ? [] : [];
+    windows.push({
+        isDestroyed: () => false,
+        webContents: {
+            isDestroyed: () => false,
+            send: (channel, payload) => sentMessages.push({ channel, payload })
+        }
+    });
+    if (noWindows) windows.length = 0;
 
     const ipcMain = {
         handle(channel, fn) {
             handlers.set(channel, fn);
         }
     };
-    const mockWin = {
-        isDestroyed: () => false,
-        webContents: {
-            isDestroyed: () => false,
-            send: (channel, payload) => sentMessages.push({ channel, payload })
-        }
-    };
     const electron = {
         ipcMain,
         BrowserWindow: {
-            getAllWindows: () => [mockWin]
+            getAllWindows: () => windows.slice()
         },
         shell: {
             openPath: async (p) => {
@@ -51,7 +54,11 @@ function createMockElectron({ dialogResult = null } = {}) {
             showOpenDialog: async () => nextDialogResult || { canceled: true, filePaths: [] }
         },
         app: {
-            quit: () => { quitCalled = true; }
+            quit: () => { quitCalled = true; },
+            on: (event, fn) => {
+                if (!appListeners.has(event)) appListeners.set(event, []);
+                appListeners.get(event).push(fn);
+            }
         }
     };
     return {
@@ -60,11 +67,13 @@ function createMockElectron({ dialogResult = null } = {}) {
         sentMessages,
         openedPaths,
         setDialogResult: (r) => { nextDialogResult = r; },
-        getQuitCalled: () => quitCalled
+        getQuitCalled: () => quitCalled,
+        emit: (event, ...args) => { for (const fn of (appListeners.get(event) || [])) fn(...args); },
+        setWindows: (items) => { windows.splice(0, windows.length, ...items); }
     };
 }
 
-function bootMainStateInSandbox({ prefsPath, installDir, repoRoot, mockElectron, defaultUseTw = false }) {
+function bootMainStateInSandbox({ prefsPath, installDir, repoRoot, mockElectron, defaultUseTw = false, probationGraceMs, probationPollMs }) {
     const src = patchMainEntryJs("'use strict';\n", {
         defaultUseTw,
         defaultBrandTitle: 'english',
@@ -86,6 +95,8 @@ function bootMainStateInSandbox({ prefsPath, installDir, repoRoot, mockElectron,
     sandbox.__agCnPrefsPathOverride = prefsPath;
     sandbox.__agCnInstallDirOverride = installDir;
     sandbox.__agCnElectronOverride = mockElectron;
+    if (probationGraceMs !== undefined) sandbox.__agCnProbationGraceMs = probationGraceMs;
+    if (probationPollMs !== undefined) sandbox.__agCnProbationPollMs = probationPollMs;
 
     vm.runInNewContext(src, sandbox, { filename: 'dist/main.js' });
     return sandbox;
@@ -219,7 +230,71 @@ test('main state center registers all 8 IPC channels, switches __agCnPick live a
     assert.equal(pickOk.state.stagedVersion, '2.38.0_002');
 });
 
-test('probation circuit breaker enters safeMode after 2 consecutive unhealthy boots without touching app.asar.bak', (t) => {
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('normal short-lived restarts and background starts without a renderer never trip probation', async (t) => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-probation-normal-'));
+    t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+    const installDir = path.join(tmpRoot, 'Antigravity');
+    const prefsPath = path.join(tmpRoot, 'prefs', 'localization-prefs.json');
+    const common = { prefsPath, installDir, repoRoot: tmpRoot, probationGraceMs: 30, probationPollMs: 5 };
+
+    // 有窗口但用户在宽限期内正常退出：取消本次尝试，不计失败。
+    for (let i = 0; i < 4; i++) {
+        const mock = createMockElectron();
+        const sb = bootMainStateInSandbox({ ...common, mockElectron: mock.electron });
+        assert.equal(sb.__agCnMain.getState().safeMode, false);
+        await wait(10);
+        assert.equal(sb.__agCnMain._probationRuntime().deadline > 0, true);
+        assert.equal(sb.__agCnMain._probationRuntime().failures, 0);
+        mock.emit('before-quit');
+        assert.equal(sb.__agCnMain._probationRuntime().pending, false);
+        assert.equal(sb.__agCnMain._probationRuntime().failures, 0);
+    }
+    await wait(50);
+    let saved = JSON.parse(fs.readFileSync(prefsPath, 'utf8'))[path.resolve(installDir).toLowerCase()];
+    assert.equal(saved.safeMode, false);
+    assert.deepEqual(saved.probation, { pending: false, failures: 0 });
+
+    // 未创建任何渲染窗口的后台启动（即使很久没有握手）也不计失败。
+    for (let i = 0; i < 4; i++) {
+        const mock = createMockElectron({ noWindows: true });
+        const sb = bootMainStateInSandbox({ ...common, mockElectron: mock.electron });
+        await wait(60);
+        assert.equal(sb.__agCnMain.getState().safeMode, false);
+        assert.equal(sb.__agCnMain._probationRuntime().failures, 0);
+        assert.equal(sb.__agCnMain._probationRuntime().deadline, 0);
+        mock.emit('before-quit');
+    }
+    saved = JSON.parse(fs.readFileSync(prefsPath, 'utf8'))[path.resolve(installDir).toLowerCase()];
+    assert.equal(saved.safeMode, false);
+    assert.deepEqual(saved.probation, { pending: false, failures: 0 });
+});
+
+test('forced termination leaves pending but does not increment failures on the next boot', async (t) => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-probation-kill-'));
+    t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+    const installDir = path.join(tmpRoot, 'Antigravity');
+    const prefsPath = path.join(tmpRoot, 'prefs', 'localization-prefs.json');
+    const common = { prefsPath, installDir, repoRoot: tmpRoot, probationGraceMs: 500, probationPollMs: 10 };
+    // 第一次进程在宽限期内被强制结束（不走 before-quit）。
+    const first = createMockElectron();
+    const sb1 = bootMainStateInSandbox({ ...common, mockElectron: first.electron });
+    await wait(20);
+    first.setWindows([]);
+    const savedAfterKill = JSON.parse(fs.readFileSync(prefsPath, 'utf8'))[path.resolve(installDir).toLowerCase()];
+    assert.equal(savedAfterKill.probation.pending, true);
+    assert.equal(savedAfterKill.probation.failures, 0);
+    // 第二次正常启动并回报健康：旧 pending 不被当作一次失败。
+    const second = createMockElectron();
+    const sb2 = bootMainStateInSandbox({ ...common, mockElectron: second.electron });
+    assert.equal(sb2.__agCnMain.getState().safeMode, false);
+    assert.equal(sb2.__agCnMain._probationRuntime().failures, 0);
+    sb2.__agCnMain.markHealthy();
+    second.emit('before-quit');
+});
+
+test('two real renderer grace-period timeouts still enter safeMode after a fresh build, without touching ASAR files', async (t) => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-probation-'));
     t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
@@ -232,29 +307,74 @@ test('probation circuit breaker enters safeMode after 2 consecutive unhealthy bo
     const bakPath = path.join(resourcesDir, 'app.asar.bak');
     fs.writeFileSync(asarPath, 'LIVE_ASAR_BYTES');
     fs.writeFileSync(bakPath, 'BAK_ASAR_BYTES');
+    const common = { prefsPath, installDir, repoRoot: tmpRoot, probationGraceMs: 30, probationPollMs: 5 };
 
-    // 第 1 次启动未回报健康（pending=true, failures=0）
-    const sb1 = bootMainStateInSandbox({ prefsPath, installDir, repoRoot: tmpRoot, mockElectron: createMockElectron().electron });
+    // 第一次真实运行：窗口存活超过宽限期仍无健康握手 -> failures=1，尚未熔断。
+    const mock1 = createMockElectron();
+    const sb1 = bootMainStateInSandbox({ ...common, mockElectron: mock1.electron });
     assert.equal(sb1.__agCnMain.getState().safeMode, false);
-    assert.equal(sb1.__agCnPick('Quit', '退出', '結束'), '退出');
+    await wait(75);
+    assert.equal(sb1.__agCnMain._probationRuntime().failures, 1);
+    assert.equal(sb1.__agCnMain.getState().safeMode, false);
+    mock1.emit('before-quit');
 
-    // 第 2 次启动仍未回报健康（failures=1）
-    const sb2 = bootMainStateInSandbox({ prefsPath, installDir, repoRoot: tmpRoot, mockElectron: createMockElectron().electron });
-    assert.equal(sb2.__agCnMain.getState().safeMode, false);
-
-    // 第 3 次启动检测到连续 2 次失败 -> 自动熔断进入 safeMode=true，跳过翻译且绝不触碰磁盘文件
-    const sb3 = bootMainStateInSandbox({ prefsPath, installDir, repoRoot: tmpRoot, mockElectron: createMockElectron().electron });
-    assert.equal(sb3.__agCnMain.getState().safeMode, true);
-    assert.equal(sb3.__agCnMain.getLocale(), 'en');
-    assert.equal(sb3.__agCnPick('Quit', '退出', '結束'), 'Quit');
+    // 第二次：仍无握手 -> failures=2，进入安全模式，原文可用。
+    const mock2 = createMockElectron();
+    const sb2 = bootMainStateInSandbox({ ...common, mockElectron: mock2.electron });
+    await wait(75);
+    assert.equal(sb2.__agCnMain.getState().safeMode, true);
+    assert.equal(sb2.__agCnMain.getLocale(), 'en');
+    assert.equal(sb2.__agCnPick('Quit', '退出', '結束'), 'Quit');
     assert.equal(fs.readFileSync(asarPath, 'utf8'), 'LIVE_ASAR_BYTES');
     assert.equal(fs.readFileSync(bakPath, 'utf8'), 'BAK_ASAR_BYTES');
+    mock2.emit('before-quit');
 
-    // 退出安全模式并回报健康后，probation 清零
-    sb3.__agCnMain.setPrefs({ safeMode: false });
-    sb3.__agCnMain.markHealthy();
-    const sb4 = bootMainStateInSandbox({ prefsPath, installDir, repoRoot: tmpRoot, mockElectron: createMockElectron().electron });
-    assert.equal(sb4.__agCnMain.getState().safeMode, false);
+    // 手动退出安全模式并回报健康后，probation 清零且不会迟发误熔断。
+    sb2.__agCnMain.setPrefs({ safeMode: false });
+    assert.equal(sb2.__agCnMain.getState().safeMode, false);
+    sb2.__agCnMain.markHealthy();
+    await wait(50);
+    assert.equal(sb2.__agCnMain.getState().safeMode, false);
+    assert.deepEqual(sb2.__agCnMain._probationRuntime().failures, 0);
+    assert.equal(sb2.__agCnMain._probationRuntime().pending, false);
+});
+
+test('a current-pack safeMode latch is recoverable, while an old-pack latch auto-recovers after runtime upgrade', async (t) => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-probation-upgrade-'));
+    t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+    const installDir = path.join(tmpRoot, 'Antigravity');
+    const prefsPath = path.join(tmpRoot, 'prefs', 'localization-prefs.json');
+    const common = { prefsPath, installDir, repoRoot: tmpRoot, probationGraceMs: 30, probationPollMs: 5 };
+    fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
+    const key = path.resolve(installDir).toLowerCase();
+    const writePref = (packVersion, safeMode, failures) => fs.writeFileSync(prefsPath, JSON.stringify({
+        [key]: { locale: 'zh-CN', brandTitle: 'english', packVersion, safeMode, probation: { pending: false, failures }, updatedAt: new Date().toISOString() }
+    }, null, 2));
+    // 当前包版本产生的熔断仍然有效，不会每次启动自动绕过。
+    writePref('2.38.0', true, 2);
+    const mockCurrent = createMockElectron();
+    const sbCurrent = bootMainStateInSandbox({ ...common, mockElectron: mockCurrent.electron });
+    assert.equal(sbCurrent.__agCnMain.getState().safeMode, true);
+    assert.equal(sbCurrent.__agCnMain.getLocale(), 'en');
+    assert.equal(sbCurrent.__agCnMain._probationRuntime().timerActive, false);
+    const refused = sbCurrent.__agCnMain.markHealthy();
+    assert.equal(refused.ok, false, 'a renderer must not acknowledge a pack that is still disabled in safe mode');
+    assert.equal(sbCurrent.__agCnMain.getState().safeMode, true);
+    assert.equal(sbCurrent.__agCnMain._probationRuntime().failures, 2);
+    mockCurrent.emit('before-quit');
+    // 升级后的包版本 _003：旧包 _002 的错误熔断不再继承，首次启动即恢复中文候选。
+    writePref('2.41.3_002', true, 2);
+    const mockNew = createMockElectron();
+    const sbNew = bootMainStateInSandbox({ ...common, mockElectron: mockNew.electron });
+    assert.equal(sbNew.__agCnMain.getState().safeMode, false);
+    assert.equal(sbNew.__agCnMain.getLocale(), 'zh-CN');
+    assert.equal(sbNew.__agCnPick('Quit', '退出', '結束'), '退出');
+    assert.equal(sbNew.__agCnMain._probationRuntime().failures, 0);
+    sbNew.__agCnMain.markHealthy();
+    const saved = JSON.parse(fs.readFileSync(prefsPath, 'utf8'))[key];
+    assert.equal(saved.packVersion, '2.38.0');
+    assert.equal(saved.safeMode, false);
+    assert.deepEqual(saved.probation, { pending: false, failures: 0 });
 });
 
 test('patchMenuJs, patchTrayJs, patchUpdaterJs, patchLoadingOverlayJs, and patchUtilsJs pass syntax check and hot-refresh across locales', () => {

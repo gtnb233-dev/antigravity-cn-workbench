@@ -176,6 +176,11 @@ function buildMainStateCenterCode({
     const rawAll = readAllPrefs();
     const saved = rawAll[installKey] && typeof rawAll[installKey] === 'object' ? rawAll[installKey] : null;
     const savedProb = saved && saved.probation && typeof saved.probation === 'object' ? saved.probation : null;
+    // A safe-mode latch belongs to the localization pack that tripped it. A new
+    // toolbox/runtime revision gets one fresh probation attempt instead of
+    // inheriting a stale latch from an older build (which could never recover).
+    const savedSamePack = Boolean(saved && saved.packVersion === PACK_VERSION);
+    const savedSafeMode = Boolean(savedSamePack && saved.safeMode === true);
 
     const state = {
         locale: saved ? normLocale(saved.locale, saved.useTw) : BAKED_LOCALE,
@@ -186,10 +191,10 @@ function buildMainStateCenterCode({
         updateProxyUrl: saved && typeof saved.updateProxyUrl === 'string' ? saved.updateProxyUrl : '',
         packVersion: PACK_VERSION,
         stagedVersion: saved && typeof saved.stagedVersion === 'string' ? saved.stagedVersion : null,
-        safeMode: Boolean(saved && saved.safeMode === true),
+        safeMode: savedSafeMode,
         probation: {
-            pending: Boolean(savedProb && savedProb.pending === true),
-            failures: Number.isInteger(savedProb && savedProb.failures) && savedProb.failures >= 0 ? savedProb.failures : 0
+            pending: false,
+            failures: savedSamePack && Number.isInteger(savedProb && savedProb.failures) && savedProb.failures >= 0 ? savedProb.failures : 0
         },
         autoSync: Boolean(saved && saved.autoSync === true),
         repoRoot: (saved && typeof saved.repoRoot === 'string' && saved.repoRoot) || BAKED_REPO_ROOT,
@@ -222,20 +227,89 @@ function buildMainStateCenterCode({
         });
     };
 
-    // 白屏熔断器（Probation）：仅写 safeMode: true，绝不触碰或覆盖磁盘上的 app.asar / app.asar.bak
-    if (!state.safeMode) {
-        if (state.probation.pending) {
+    // 白屏熔断器（Probation v2）：一次启动只有在“主渲染窗口真实存在，
+    // 但超过宽限期仍未收到运行时健康握手”时才记一次失败。仅启动主进程、
+    // 未创建窗口、正常退出或升级时强制结束，都不再累计失败；因此不会因
+    // 多次正常开关/更新而误入安全模式。熔断仍只写偏好，绝不改磁盘 ASAR。
+    const probationGraceMs = () => {
+        const override = Number(globalThis.__agCnProbationGraceMs);
+        return Number.isFinite(override) && override >= 10 ? override : 20000;
+    };
+    const probationPollMs = () => {
+        const override = Number(globalThis.__agCnProbationPollMs);
+        return Number.isFinite(override) && override >= 5 ? override : 250;
+    };
+    let probationTimer = null;
+    let probationDeadline = 0;
+    let probationSettled = false;
+    const hasLiveRenderer = () => {
+        const el = getElectron();
+        if (!el || !el.BrowserWindow || typeof el.BrowserWindow.getAllWindows !== 'function') return false;
+        try {
+            return el.BrowserWindow.getAllWindows().some((win) => win
+                && !(typeof win.isDestroyed === 'function' && win.isDestroyed())
+                && win.webContents
+                && !(typeof win.webContents.isDestroyed === 'function' && win.webContents.isDestroyed()));
+        } catch (_e) {
+            return false;
+        }
+    };
+    const clearProbationTimer = () => {
+        if (probationTimer !== null) {
+            clearTimeout(probationTimer);
+            probationTimer = null;
+        }
+    };
+    const armProbationTimer = (delay) => {
+        clearProbationTimer();
+        probationTimer = setTimeout(probationTick, delay);
+        if (probationTimer && typeof probationTimer.unref === 'function') probationTimer.unref();
+    };
+    const probationTick = () => {
+        probationTimer = null;
+        if (probationSettled || state.safeMode || !state.probation.pending) return;
+        if (!hasLiveRenderer()) {
+            // Background/tray-only starts and closed windows are not renderer failures.
+            probationDeadline = 0;
+            armProbationTimer(probationPollMs());
+            return;
+        }
+        const now = Date.now();
+        if (!probationDeadline) probationDeadline = now + probationGraceMs();
+        if (now >= probationDeadline) {
+            clearProbationTimer();
+            probationDeadline = 0;
+            state.probation.pending = false;
             state.probation.failures += 1;
             if (state.probation.failures >= 2) {
                 state.safeMode = true;
                 state.probation.pending = false;
-            } else {
-                state.probation.pending = true;
             }
-        } else {
-            state.probation.pending = true;
+            persistState();
+            if (state.safeMode) {
+                try { broadcastPrefs(); } catch (_e) {}
+            }
+            return;
         }
+        armProbationTimer(Math.min(probationPollMs(), Math.max(1, probationDeadline - now)));
+    };
+    const clearPendingOnNormalQuit = () => {
+        // Closing before the grace period is not evidence of a white screen.
+        if (state.probation.pending) {
+            clearProbationTimer();
+            probationDeadline = 0;
+            state.probation.pending = false;
+            persistState();
+        }
+    };
+    try {
+        const el = getElectron();
+        if (el && el.app && typeof el.app.on === 'function') el.app.on('before-quit', clearPendingOnNormalQuit);
+    } catch (_e) {}
+    if (!state.safeMode) {
+        state.probation.pending = true;
         persistState();
+        armProbationTimer(probationPollMs());
     }
 
     const readRepoVersion = () => {
@@ -468,8 +542,17 @@ function buildMainStateCenterCode({
             if (state.safeMode !== patch.safeMode) visualChanged = true;
             state.safeMode = patch.safeMode;
             if (!patch.safeMode) {
-                state.probation.pending = false;
+                clearProbationTimer();
+                probationDeadline = 0;
+                probationSettled = false;
+                state.probation.pending = true;
                 state.probation.failures = 0;
+                armProbationTimer(probationPollMs());
+            } else {
+                clearProbationTimer();
+                probationDeadline = 0;
+                probationSettled = true;
+                state.probation.pending = false;
             }
         }
         if (transportChanged) {
@@ -662,6 +745,13 @@ function buildMainStateCenterCode({
     };
 
     const markHealthy = () => {
+        // In safe mode the localized renderer is intentionally inactive. Do not
+        // acknowledge a probe: if the user later leaves safe mode live, the
+        // renderer must send a fresh acknowledgement for the re-enabled pack.
+        if (state.safeMode) return { ok: false, reason: 'safe-mode' };
+        clearProbationTimer();
+        probationDeadline = 0;
+        probationSettled = true;
         state.probation.pending = false;
         state.probation.failures = 0;
         persistState();
@@ -704,7 +794,8 @@ function buildMainStateCenterCode({
         rollback,
         markHealthy,
         broadcastPrefs,
-        registerIpc
+        registerIpc,
+        _probationRuntime: () => ({ pending: state.probation.pending, failures: state.probation.failures, deadline: probationDeadline, timerActive: probationTimer !== null, settled: probationSettled })
     };
 
     registerIpc();

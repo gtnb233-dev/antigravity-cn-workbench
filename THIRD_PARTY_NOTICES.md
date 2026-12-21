@@ -5,13 +5,14 @@ Antigravity CN Workbench（仓库目录名 antigravity-cn-toolbox）是独立整
 ## 1. Antigravity-Chinese-Localization（本地化引擎）
 
 - 来源：https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization
-- 本地基线：E:\ROM\antigravity2-cn-2.41.3_002，包版本 2.41.3_002
+- 本地基线：E:\ROM\antigravity2-cn-2.41.3_002；工具箱维护包版本 2.41.3_003（以下为本项目修补）。
 - 许可证：MIT（见 vendor/localization/LICENSE，Copyright (c) 2026 qqxpee）
 - 位置：vendor/localization/
 - 工具箱改动：
   1. scripts/ensure_localized.js 的 --after-update 分支委派给工具箱 repair，按 agarmor→本地化→地区解锁顺序恢复；
   2. scripts/self_update.js 的上游自更新地址停用，避免覆盖整合分支；统一由工具箱 GitHub Release 更新；
-  3. 其它本地化词典、补丁与运行时保持原样。2.41.3_002 引擎已在 2.42.0 官方原件与合并包上验证。
+  3. `src/main_patches.js`：probation 改为每个语言包独立的租约，仅在真实渲染窗口存活超过 20 秒仍无健康回执时计失败，连续两次才进入 safeMode；正常退出清 pending，强制退出遗留不计，旧包熔断不继承；`src/preload_runtime.js`：健康握手支持仅根节点可用、拒绝或失败最多重试 120 次并于成功后停止。
+  4. 其它本地化词典、补丁与运行时保持 2.41.3_002 上游状态。该引擎已在 2.42.0 官方原件与合并包上验证。
 
 ## 2. agarmor / 无限N代反重力破甲
 

@@ -10,7 +10,7 @@
       "locale": "sc",
       "brandTitle": "english",
       "upstream": "antigravity-cn-community/Antigravity-Chinese-Localization",
-      "bundledVersion": "2.41.3_002"
+      "bundledVersion": "2.41.3_003"
     },
     "agarmor": {
       "enabled": true,

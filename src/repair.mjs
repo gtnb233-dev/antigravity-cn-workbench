@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ROOT, appRoot, resourcesDir, asarPath, hostBinary, updateYml, antigravityExe, wslStatePath, userDataDir, STATE_DIR, readConfig, readHostVersion, exists, ensureDir, readJson, writeJson, sha256File, copyFileDurable, loadState, saveState, runPwsh, sleep, appendLog, proxyEnv, cmpVersion, run, asarHas, readAsarBytes } from './core.mjs';
-import { tcpOpen, agarmorDir, agarmorCli, agarmorStatus, agarmorEnsure, agarmorInstall, ensureDivert, stopDivert, stopAntigravity, processRunning, localizationStatus, runLocalizationInstall, regionStatus, regionInstall, combinedStatus, parseJsonLoose } from './modules.mjs';
+import { tcpOpen, agarmorDir, agarmorCli, agarmorStatus, agarmorEnsure, agarmorInstall, ensureDivert, stopDivert, stopAntigravity, processRunning, localizationStatus, resetLocalizationProbation, runLocalizationInstall, regionStatus, regionInstall, combinedStatus, parseJsonLoose } from './modules.mjs';
 
 export const snapshotsDir = () => path.join(STATE_DIR, 'snapshots');
 const hostFiles = () => [
@@ -77,7 +77,7 @@ export function launchAntigravity() {
 }
 
 export { processRunning, stopAntigravity };
-function moduleChecksPass(c) { return Boolean(c.nativeBackend && c.originalStore && c.localized && c.payloadBuiltIntoCurrentRoot && c.locale && c.agarmorEndpoint && c.agarmorBadge && c.agarmorBothLabels && c.agarmorArmor && c.agarmorHooks && c.regionBase && c.regionPlans && c.regionUnlocked && c.divert); }
+function moduleChecksPass(c) { return Boolean(c.nativeBackend && c.originalStore && c.localized && c.payloadBuiltIntoCurrentRoot && c.locale && c.localizationRuntime && c.agarmorEndpoint && c.agarmorBadge && c.agarmorBothLabels && c.agarmorArmor && c.agarmorHooks && c.regionBase && c.regionPlans && c.regionUnlocked && c.divert); }
 function summarizeChecks(c) { return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'boolean' ? v : Boolean(v)])); }
 
 export async function repairAll(opts = {}) {
@@ -116,7 +116,7 @@ export async function repairAll(opts = {}) {
       r = agarmorEnsure(true, []); push('agarmorEnsureAll', { exitCode: r.status, tail: (r.stdout + r.stderr).trim().slice(-1200) }); ag = agarmorStatus(); push('agarmorAfterAll', { exitCode: ag.exitCode, layers: ag.data?.layers || null });
     }
     const div = await ensureDivert({ port: cfg.modules.agarmor.port || 50100, restartIfForeign: true }); push('divert', div);
-    const loc = runLocalizationInstall({ noKill: true }); push('localization', { exitCode: loc.status, tail: (loc.stdout + loc.stderr).trim().slice(-1600) }); if (loc.status !== 0) throw new Error('Localization install failed');
+    const loc = runLocalizationInstall({ noKill: true }); push('localization', { exitCode: loc.status, tail: (loc.stdout + loc.stderr).trim().slice(-1600) }); if (loc.status !== 0) throw new Error('Localization install failed'); const probation = resetLocalizationProbation(); push('localizationProbation', probation);
     const reg = regionInstall({ ifNeeded: true }); push('regionUnlock', { exitCode: reg.status, tail: (reg.stdout + reg.stderr).trim().slice(-1000) }); if (reg.status !== 0) throw new Error('Region unlock failed');
     const after = await combinedStatus(); push('verify', { checks: summarizeChecks(after.checks), version: after.host.version });
     const pass = moduleChecksPass(after.checks); if (!pass) throw new Error('Post-install verification failed: ' + Object.entries(after.checks).filter(([k, v]) => typeof v === 'boolean' && !v).map(([k]) => k).join(', '));

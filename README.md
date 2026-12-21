@@ -5,7 +5,7 @@
 
 把 **中文本地化**、**agarmor 无限N代破甲** 与 **地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
 
-> 工具箱版本 **v1.0.7** · 内置本地化引擎 2.41.3_002 · agarmor v3.5.1 · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.0.8** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.1 · 地区解锁继任版 2.5.0-cn2420。
 
 ## 一条命令看状态
 
@@ -14,13 +14,13 @@ antigravity-toolbox status
 antigravity-toolbox verify
 ```
 
-一次完整验收会检查 16 项：原生 Windows 后端（保留原历史对话库）、当前安装中的汉化 payload 与工具箱路径绑定、locale=zh-CN、agarmor 本地端点改道、角标、PE 装甲、5 个 hooks 无漂移、更新冻结、地区解锁 auth/plans/全量改名、FlClash:7890、agarmor:50100 等。
+一次完整验收会检查 17 项：原生 Windows 后端（保留原历史对话库）、当前安装中的汉化 payload 与工具箱路径绑定、locale=zh-CN、汉化运行时未处于 safeMode 熔断、agarmor 本地端点改道、角标、PE 装甲、5 个 hooks 无漂移、更新冻结、地区解锁 auth/plans/全量改名、FlClash:7890、agarmor:50100 等。仅 asar 内有汉化代码不代表界面已启用；`status` 会同时显示 safeMode、待确认状态和失败次数。
 
 ## 三模块如何共存
 
 | 模块 | 版本/来源 | 写入什么 | 当前状态 |
 |---|---|---|---|
-| 本地化 | antigravity-cn-community/Antigravity-Chinese-Localization，本地 2.41.3_002（MIT） | app.asar 内 26 个 JS 目标、词典、设置内简繁英热切换与自愈钩子 | 界面中文已生效，热注入标记与健康探测通过 |
+| 本地化 | antigravity-cn-community/Antigravity-Chinese-Localization，本地修补版 2.41.3_003（MIT） | app.asar 内 26 个 JS 目标、词典、设置内简繁英热切换与自愈钩子；主进程 probation v2 与渲染器重试握手 | 界面中文已生效，运行时健康探测通过；短暂重启不再累计失败，真实连续不健康仍自动回退英文 |
 | agarmor | Minglink/Antigravity-jailbreak **v3.5.1**（非商业许可） | app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标 v17、language_server.exe 等长装甲、hooks/rules/baseline/update freeze | 中文会话中绿色「无限N代」角标、代理 50100 在线、模型生成流成功 |
 | 地区解锁 | gtnb233-dev/agy-unlock-zn 继任分支 **2.5.0-cn2420** | Windows PE：hasValidAuth + plans242 + 全量 ineligible/license 改名；WSL ELF 仅作备用 | 原生后端补丁后真实登录、历史库 93 条摘要加载、模型对话正常 |
 
@@ -38,7 +38,7 @@ antigravity-toolbox verify
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.7.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.8.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1
@@ -133,7 +133,8 @@ antigravity-toolbox update --antigravity-only --apply
 5. 运行内置 agarmor v3.5.1（包含 binary 层；真正官方原件时用 profile 2.42.0 重建等长装甲）：保留 2.42 profile；对同系列的未知小版本，v3.5.1 自带 autoAdapt（旧锚存活覆盖≥0.9 且 blockFit 通过时生成新 profile）。不是旧版 3.4.0。
 6. 本地化引擎从 agarmor 基座重建；失败则本轮回滚，不会留下坏 asar。
 7. 地区解锁：固定签名优先；当前已验证覆盖 2.42.0 的 Windows PE。未知大改版若二进制签名失效，repair 会失败并回滚，同时把当前版本显示为“未验证的新版本”。此时需要继任者用 `vendor/region` 的 learn/签名包增加新 profile 并发布新的 GitHub Release；工具箱自更新后即可继续适配。不会谎称任意未来版本已保证可用。
-8. 验证 16 项通过后写入 installedHostVersion 并启动应用。
+8. 显式修复在重启前仅清除当前安装的汉化 probation/safeMode 租约；渲染器启动后必须重新握手确认健康。
+9. 验证 17 项通过后写入 installedHostVersion 并启动应用。
 
 ### 后台更新钩子
 
@@ -153,6 +154,7 @@ antigravity-toolbox update --antigravity-only --apply
 
 - 每次强制安装/升级前自动快照，默认保留最近 4 份，`snapshot list` 可查。
 - `rollback latest` 会清除 app-update.yml 只读属性并恢复 asar、PE、备份与模式配置。
+- v1.0.8 修复汉化安全模式误熔断：asar 保持完整，但旧主进程 probation 把每次启动立即记为未握手，短暂关闭或后台无窗口启动也会累计；残留 `safeMode=true` 后渲染器即使正常也不再上报健康。现改为真实渲染窗口存活并超过 20 s 宽限仍无健康回执才计一次失败，连续两次才进入 safeMode；正常退出清 pending、强制终止遗留不计失败，新语言包不再继承旧包熔断。渲染器侧每 250 ms 重试失败/暂拒的握手（最多 120 次，成功后停止），`verify` 新增第 17 项运行时健康，仅 asar 有 payload 不再误报全绿。真实连续无响应仍安全回退英文且不改写 asar。
 - v1.0.7 修复发布包完整性：完整纳入 agarmor v3.5.1 的 `src/state` 六个运行时源码模块，发布前逐文件校验官方清单与 SHA-256；v1.0.6 内置的防 Windows 子进程闪窗改动全部保留。
 - v1.0.6（已撤回）尝试内置 agarmor v3.5.1：Windows 上启动代理、看守、任务查询、反编译/更新冻结等命令行子进程统一带 `windowsHide: true`；`divert watchdog` 改为纯 HTTP 探活，不再调用 `netstat` 或派生控制台子进程。工具箱的独立 Proxy 计划任务、原生后端守卫与三模块合并顺序保持不变。
 - v1.0.4 起代理由独立计划任务 `Antigravity-CN-Toolbox-Proxy` 托管（隐藏 WinExe `run-hidden.exe --wait` 启动 `agarmor divert run --port=50100`），父进程链为 Task Scheduler 的 svchost，不隶属于任何控制台、DSH 或 IDE；关闭控制器不会停掉 Antigravity 的本地端点。隐藏 NativeGuard 每分钟检查端口，代理被杀也会在下一轮自动拉起，Antigravity 运行中无需退出。

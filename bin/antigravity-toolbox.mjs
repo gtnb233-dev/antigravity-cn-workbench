@@ -22,7 +22,8 @@ function humanStatus(s) {
   console.log('Antigravity 中文工具箱 v' + s.toolbox.version + '  ' + s.toolbox.root);
   console.log('Antigravity ' + (s.host.version || '未检测到') + '  ' + (s.host.supported ? '受支持' : '未验证的新版本') + '  后端=' + (s.host.native ? '原生 Windows（历史对话库）' : (s.host.native === false ? '非原生/未配置' : '未知')) + '  原对话库=' + (s.host.originalSummaries ? '存在' : '缺失'));
   const c = s.checks; const m = (v) => v ? 'OK' : 'FAIL';
-  console.log('  本地化  ' + m(c.localized && c.payloadBuiltIntoCurrentRoot && c.locale) + '  payload=' + c.localized + ' bakedToToolbox=' + c.payloadBuiltIntoCurrentRoot + ' locale=' + c.locale);
+  const lr = s.modules.localization.runtime || {};
+  console.log('  本地化  ' + m(c.localized && c.payloadBuiltIntoCurrentRoot && c.locale && c.localizationRuntime) + '  payload=' + c.localized + ' bakedToToolbox=' + c.payloadBuiltIntoCurrentRoot + ' locale=' + c.locale + ' runtime=' + c.localizationRuntime + ' safeMode=' + lr.safeMode + ' probationPending=' + lr.pending + ' failures=' + lr.failures);
   console.log('  agarmor ' + m(c.agarmorBothLabels && c.agarmorArmor && c.agarmorHooks) + '  endpoint=' + c.agarmorEndpoint + ' badge=' + c.agarmorBadge + ' armor=' + c.agarmorArmor + ' hooks=' + c.agarmorHooks + ' updateFrozen=' + c.updateFrozen);
   console.log('  地区解锁 ' + m(c.regionUnlocked) + '  auth/rename/license=' + c.regionBase + ' plans242=' + c.regionPlans);
   console.log('  服务     FlClash:7890=' + c.flclash + '  agarmor:50100=' + c.divert);
