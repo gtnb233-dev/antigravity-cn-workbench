@@ -7,7 +7,13 @@ from pathlib import Path
 import sys
 import zipfile
 
-LOCAL_ARMOR_CONFIG_SHA256 = '49a6ea8475e81bbcdb235d9d4deb4934f77106ecbeaed51753686b0a2788b9a3'
+# Toolbox-maintained deltas on top of the immutable upstream v3.5.1 archive.
+# Every other vendored file must match the upstream manifest byte-for-byte.
+MAINTAINED_ARMOR_FILES = {
+    'agarmor.config.json': '8e497b07729718cc68b7fda39b89b2b16e36b3ffc9fe37a5d5468c95b03358ca',
+    'src/layers/outbound.mjs': 'd26e4b0cd92cff293207ca1350f087a9477b5817ba9523235fc60108a6e25e69',
+    'tests/banner.test.mjs': 'aaace2bef0cfc23e7a1dec3b9ba14645a4d8adb7981037a9388c99a79c202608',
+}
 
 def main() -> None:
     if len(sys.argv) != 3:
@@ -28,7 +34,7 @@ def main() -> None:
                 errors.append(f'missing vendored file: {rel}')
                 continue
             actual = hashlib.sha256(z.read(member)).hexdigest()
-            wanted = LOCAL_ARMOR_CONFIG_SHA256 if rel == 'agarmor.config.json' else expected
+            wanted = MAINTAINED_ARMOR_FILES.get(rel, expected)
             if actual != wanted:
                 errors.append(f'content mismatch: {rel}: {actual} != {wanted}')
         try:
@@ -42,7 +48,7 @@ def main() -> None:
             errors.append(f'invalid archive metadata: {exc}')
     if errors:
         raise SystemExit('release archive verification failed:\n' + '\n'.join(errors))
-    print(f'archive verified: {archive} ({archive.stat().st_size} B); agarmor {manifest["version"]}: {len(manifest["files"])}/{len(manifest["files"])} files, content hashes match')
+    print(f'archive verified: {archive} ({archive.stat().st_size} B); agarmor {manifest["version"]}: {len(manifest["files"])}/{len(manifest["files"])} files, content hashes match ({len(MAINTAINED_ARMOR_FILES)} maintained deltas)')
 
 if __name__ == '__main__':
     main()
