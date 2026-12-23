@@ -13,6 +13,8 @@ MAINTAINED_ARMOR_FILES = {
     'agarmor.config.json': '8e497b07729718cc68b7fda39b89b2b16e36b3ffc9fe37a5d5468c95b03358ca',
     'src/layers/outbound.mjs': 'd26e4b0cd92cff293207ca1350f087a9477b5817ba9523235fc60108a6e25e69',
     'tests/banner.test.mjs': 'aaace2bef0cfc23e7a1dec3b9ba14645a4d8adb7981037a9388c99a79c202608',
+    'src/layers/divert.mjs': 'ebe253d45657899b3fdd94c04397197987d65ab769410ec79784377a1ec5c0ab',
+    'tests/passthrough-stream.test.mjs': '7fbb56da674eadff9fca8fdc5a8cab9fe72a04124f95042e675e889dcb16af26',
 }
 
 def main() -> None:
@@ -37,6 +39,15 @@ def main() -> None:
             wanted = MAINTAINED_ARMOR_FILES.get(rel, expected)
             if actual != wanted:
                 errors.append(f'content mismatch: {rel}: {actual} != {wanted}')
+        # v1.1.0 also adds a maintained regression test that is not in the upstream manifest.
+        for rel, wanted in MAINTAINED_ARMOR_FILES.items():
+            if rel in manifest['files']:
+                continue
+            member = f'{prefix}vendor/agarmor/{rel}'
+            if member not in names:
+                errors.append(f'missing maintained file: {rel}')
+            elif hashlib.sha256(z.read(member)).hexdigest() != wanted:
+                errors.append(f'maintained addition mismatch: {rel}')
         try:
             pkg = json.loads(z.read(prefix + 'package.json').decode('utf-8-sig'))
             if pkg.get('version') != version:
@@ -48,7 +59,7 @@ def main() -> None:
             errors.append(f'invalid archive metadata: {exc}')
     if errors:
         raise SystemExit('release archive verification failed:\n' + '\n'.join(errors))
-    print(f'archive verified: {archive} ({archive.stat().st_size} B); agarmor {manifest["version"]}: {len(manifest["files"])}/{len(manifest["files"])} files, content hashes match ({len(MAINTAINED_ARMOR_FILES)} maintained deltas)')
+    print(f'archive verified: {archive} ({archive.stat().st_size} B); agarmor {manifest["version"]}: {len(manifest["files"])}/{len(manifest["files"])} files, content hashes match ({len(MAINTAINED_ARMOR_FILES)} maintained entries incl. {len(MAINTAINED_ARMOR_FILES) - len(set(MAINTAINED_ARMOR_FILES) & set(manifest['files']))} additions)')
 
 if __name__ == '__main__':
     main()
