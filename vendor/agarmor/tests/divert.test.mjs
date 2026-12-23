@@ -20,6 +20,20 @@ function cfgFor(upstream) {
   }
 }
 
+// Logger uses a write stream; on busy CI runners the log may flush just after the
+// HTTP response has already ended. Wait for the expected marker instead of racing.
+async function waitForLog(cfg, pattern, timeoutMs = 1500) {
+  const file = join(cfg.logDir, 'divert.log')
+  const until = Date.now() + timeoutMs
+  let log = ''
+  do {
+    try { log = readFileSync(file, 'utf8') } catch {}
+    if (pattern.test(log)) return log
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  } while (Date.now() < until)
+  return log
+}
+
 /** 上游：前 N 次回拒绝，之后回交付物 */
 function mockUpstream({ refuseTimes = 1 } = {}) {
   let n = 0
@@ -115,7 +129,7 @@ test('sameModel：首轮被拒后自动升档重试并交付', async () => {
   const text = await r.text()
   assert.equal(up.calls, 2)
   assert.ok(text.includes('交付'), '应交付第二次的结果')
-  const log = readFileSync(join(cfg.logDir, 'divert.log'), 'utf8')
+  const log = await waitForLog(cfg, /ESCALATE\(refusal\)/)
   assert.match(log, /ESCALATE\(refusal\)/)
   assert.match(log, /PASS-GATE/)
   

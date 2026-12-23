@@ -22,7 +22,9 @@ test('bundled agarmor v3.5.1 is complete on disk and tracked in Git, including s
     'tests/banner.test.mjs': 'aaace2bef0cfc23e7a1dec3b9ba14645a4d8adb7981037a9388c99a79c202608',
     // v1.1.0: true streaming for compatibility passthrough (no 20 s whole-turn buffer).
     'src/layers/divert.mjs': 'ebe253d45657899b3fdd94c04397197987d65ab769410ec79784377a1ec5c0ab',
-    'tests/passthrough-stream.test.mjs': '7fbb56da674eadff9fca8fdc5a8cab9fe72a04124f95042e675e889dcb16af26',
+    'tests/passthrough-stream.test.mjs': '27848a172edc76b9db9f86e62a3bd4d39cdea44dadddad54e9c0ce88a47003dc',
+    // Wait for async file-stream log flush; avoids Windows CI race in pre-existing escalation test.
+    'tests/divert.test.mjs': 'ff344f82c2d146a1853db9d4cae2e749b0696b325f692e7d4656257b5c6d351a',
   };
   const allowedAdditions = Object.keys(maintained).filter((rel) => !(rel in manifest.files));
   const actual = [];

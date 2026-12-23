@@ -67,8 +67,12 @@ test('compatibility passthrough streams the first chunk before a long upstream t
   let tail = ''
   while (true) { const next = await reader.read(); if (next.done) break; tail += decoder.decode(next.value, { stream: true }) }
   assert.match(tail, /"chunk":2/)
-  await new Promise((resolve) => setTimeout(resolve, 40))
-  const log = readFileSync(join(root, 'logs', 'divert.log'), 'utf8')
+  let log = ''
+  for (let i = 0; i < 75; i++) {
+    log = readFileSync(join(root, 'logs', 'divert.log'), 'utf8')
+    if (/PASS 200 .*stream=1/.test(log)) break
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
   assert.match(log, /STREAM-START \/v1internal:streamGenerateContent/)
   assert.match(log, /PASS 200 .*stream=1/)
   assert.doesNotMatch(log, /RPC-RETRY|attempt-timeout/)
