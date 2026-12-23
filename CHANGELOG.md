@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.1.0 — 2026-12-23
+
+### 兼容 passthrough 改为真正流式转发，修复长回合被 20 秒缓冲误杀为 HTTP 502
+- 现象：v1.0.9 后原 PPT 任务已正常执行约 18 分钟、读完分享页并在第 2/5 步生成内容，随后报 `Error: HTTP 502 Bad Gateway`，错误体为 `armor-divert: upstream unreachable (attempt-timeout 20000ms)`、`status: UNAVAILABLE`。同一时段 `divert.log` 多次出现 `RPC-RETRY attempt=0/1/2 attempt-timeout 20000ms` 和 `UPSTREAM-ERROR attempt-timeout 20000ms`。同期通过本机 FlClash 7890 访问 Google/GitHub 均能在 0.3 秒内完成，故不是节点掉线或账号问题。
+- 根因：v1.0.9 的 `mode=passthrough` 分支与账号 RPC 共用 `forwardRpc()`；它用 30000 ms 等待并 **整段缓冲** 上游响应，而默认 `timeoutMs=20000` 是整次尝试的硬截止。短测试回复能成功，但合法的长思考或工具调用回合持续超过 20 秒时，上游连接被主动销毁；RPC 包装又重试三次，最终返回 502。
+- 修复：`src/layers/divert.mjs` 中兼容模式的模型 POST 改为直接调用 `pipeForward()`：收到上游响应头即写出，响应块实时转发，客户端中止也立即取消上游。等待响应头使用 `divert.attemptTimeoutMs`（默认 90000 ms）；开始流与完成分别记录 `STREAM-START` 和 `PASS <status> … stream=1`，不再产生该分支的 `RPC-RETRY`。账号/元数据 RPC 仍保留各自的重试策略；旧 inject 模式行为不变。
+- 回归：新增 `tests/passthrough-stream.test.mjs`。本地上游先写第一块 SSE 并保持连接不结束，测试要求经代理在 700 ms 内收到响应头与第一块，随后释放第二块并验证两块都完整到达、请求体未改写、日志无 `RPC-RETRY` 或 `attempt-timeout`。
+- 真实上游验证：本机重启独立代理进程加载新代码后，旧失败轨迹于 13:25:20 重试，13:25:34 完成 `PASS 200 … stream=1`（14 s），界面从手动重试恢复并继续生成；随后 Claude Opus 5.5 Medium 返回真实上游 HTTP 429「AI积分余额不足」，属于该模型额度耗尽，与代理超时无关。切到有余额的 Gemini Neon Medium 继续原任务：13:27:45–13:28:32 的单次真实模型流 `PASS 200 … stream=1` 持续 **47 秒**，明显超过旧 20 秒截止，之后继续发出下一次工具回合；全程无新的 `RPC-RETRY`、`attempt-timeout` 或 HTTP 502。原始日志摘录见 `deliverables/toolbox/evidence/v1.1.0-live-stream.log`。
+
 ## v1.0.9 — 2026-12-23
 
 ### 修复上游内容安全过滤循环终止，新增默认兼容通道并修复 SSE 首轮开场白分隔

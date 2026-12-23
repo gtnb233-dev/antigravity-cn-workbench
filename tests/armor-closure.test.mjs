@@ -13,6 +13,18 @@ test('bundled agarmor v3.5.1 is complete on disk and tracked in Git, including s
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'agarmor-v3.5.1-upstream.json'), 'utf8'));
   assert.equal(manifest.version, '3.5.1');
   assert.equal(Object.keys(manifest.files).length, 265);
+  // Toolbox-maintained deltas on top of the pinned upstream v3.5.1 archive.
+  // Keep upstream hashes in the manifest immutable and enumerate every local
+  // change explicitly, so an accidental edit or missed file is still rejected.
+  const maintained = {
+    'agarmor.config.json': '8e497b07729718cc68b7fda39b89b2b16e36b3ffc9fe37a5d5468c95b03358ca',
+    'src/layers/outbound.mjs': 'd26e4b0cd92cff293207ca1350f087a9477b5817ba9523235fc60108a6e25e69',
+    'tests/banner.test.mjs': 'aaace2bef0cfc23e7a1dec3b9ba14645a4d8adb7981037a9388c99a79c202608',
+    // v1.1.0: true streaming for compatibility passthrough (no 20 s whole-turn buffer).
+    'src/layers/divert.mjs': 'ebe253d45657899b3fdd94c04397197987d65ab769410ec79784377a1ec5c0ab',
+    'tests/passthrough-stream.test.mjs': '7fbb56da674eadff9fca8fdc5a8cab9fe72a04124f95042e675e889dcb16af26',
+  };
+  const allowedAdditions = Object.keys(maintained).filter((rel) => !(rel in manifest.files));
   const actual = [];
   const walk = (dir, rel = '') => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -26,15 +38,7 @@ test('bundled agarmor v3.5.1 is complete on disk and tracked in Git, including s
   };
   walk(vendor);
   actual.sort();
-  assert.deepEqual(actual, Object.keys(manifest.files).sort(), 'vendored file set differs from upstream v3.5.1');
-  // Toolbox-maintained deltas on top of the pinned upstream v3.5.1 archive.
-  // Keep upstream hashes in the manifest immutable and enumerate every local
-  // change explicitly, so an accidental edit or missed file is still rejected.
-  const maintained = {
-    'agarmor.config.json': '8e497b07729718cc68b7fda39b89b2b16e36b3ffc9fe37a5d5468c95b03358ca',
-    'src/layers/outbound.mjs': 'd26e4b0cd92cff293207ca1350f087a9477b5817ba9523235fc60108a6e25e69',
-    'tests/banner.test.mjs': 'aaace2bef0cfc23e7a1dec3b9ba14645a4d8adb7981037a9388c99a79c202608',
-  };
+  assert.deepEqual(actual, [...Object.keys(manifest.files), ...allowedAdditions].sort(), 'vendored file set differs from upstream v3.5.1 plus explicitly allowlisted local tests');
   for (const rel of actual) {
     const expected = maintained[rel] || manifest.files[rel];
     assert.equal(sha256File(path.join(vendor, rel)), expected, 'vendored content mismatch: ' + rel);

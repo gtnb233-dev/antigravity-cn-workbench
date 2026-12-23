@@ -637,6 +637,30 @@ export function createDivertServer(cfg, opts = {}) {
     const isGenerate = Array.isArray(reqObj?.contents)
     const banner = shouldBanner(cfg, parsed) && isGenerate
 
+    // Compatibility passthrough must stay a live stream. The old branch sent model
+    // POSTs through forwardRpc(), which buffers the complete response under a
+    // hard 20 s timeout. A legitimate long thinking/tool turn then died with
+    // `attempt-timeout 20000ms` and was retried three times (billing/wasted work)
+    // before returning HTTP 502. With banners disabled forward headers, chunks
+    // and client aborts directly; only the header-wait uses attemptTimeoutMs.
+    if (cls.kind === 'model' && mode === 'passthrough' && req.method === 'POST' && !banner) {
+      try {
+        const mapped = remapTarget(cls.upstream + req.url, body, cfg, 0, say)
+        say('STREAM-START ' + req.url.slice(0, 50))
+        const result = await pipeForward(mapped.url, req.method, headers, mapped.body, res, {
+          timeoutMs: cfg.divert?.attemptTimeoutMs ?? 300000, egress,
+        })
+        say('PASS ' + (result?.status ?? 'aborted') + ' ' + req.url.slice(0, 60) + ' stream=1')
+        return
+      } catch (e) {
+        invalidateEgress()
+        say('UPSTREAM-ERROR ' + e.message)
+        if (!res.headersSent) return upstreamDown(res, e)
+        try { res.destroy() } catch {}
+        return
+      }
+    }
+
     if (cls.kind !== 'model' || mode === 'passthrough' || req.method !== 'POST') {      try {
         // 非生成/直通这两种路径里混着账号类请求，失败必须重试而不是直接 502
         const r = await forwardRpc(cls.upstream + req.url, req.method, headers, body, { say, egress })

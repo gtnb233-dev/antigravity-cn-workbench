@@ -5,7 +5,9 @@
 
 把 **中文本地化**、**agarmor 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
 
-> 工具箱版本 **v1.0.9** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.1（默认兼容通道） · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.1.0** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.1（默认兼容通道） · 地区解锁继任版 2.5.0-cn2420。
+
+**v1.1.0 重要变更：** 兼容通道的模型 POST 改为真正的逐块流式转发（`STREAM-START` → `PASS … stream=1`），不再经过 20 秒硬超时的整包 RPC 缓冲。此前长思考/工具回合虽然已经收到上游响应，却会因超过 20 秒被误报 `armor-divert: upstream unreachable (attempt-timeout 20000ms)` HTTP 502 并重试三次；现在响应头与首个 SSE 块立即送到客户端，后续思考/生成持续流动，只有等待响应头使用可配置 `attemptTimeoutMs`。新增真实双 chunk 上游回归测试，在第二块尚未生成时第一块必须已到达。
 
 **v1.0.9 重要变更：** 默认启用 `modules.agarmor.compatibility=true`。模型请求走原样 `passthrough`，不安装 SessionStart/PreInvocation 等 ARMD 注入钩子，不发开场白，不再写入 `AGENTS.md`。原因是旧默认的注入话术会让 Claude Opus 5.5 Medium 的上游安全过滤反复拦截响应并以 `智能体执行因错误而终止` 失败；兼容通道保留中文、绿色角标、PE 装甲、冻结更新、代理在线和地区解锁，只暂停模型提示词改装。旧激进行为可通过 `"compatibility": false` 显式回退（不推荐；会重新启用注入层）。
 
@@ -40,7 +42,7 @@ antigravity-toolbox verify
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.9.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.1.0.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1
