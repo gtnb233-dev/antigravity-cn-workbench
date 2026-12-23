@@ -3,7 +3,7 @@
     "port": 50100,
     "upstream": "https://daily-cloudcode-pa.googleapis.com",
     "apiUpstream": "https://generativelanguage.googleapis.com",
-    "mode": "inject",
+    "mode": "passthrough",
     "frame": "home",
     "normalizeFiction": false,
     "attemptTimeoutMs": 90000,
@@ -21,7 +21,7 @@
     "enabled": true
   },
   "banner": {
-    "enabled": true
+    "enabled": false
   },
   "freeze": {
     "enabled": true

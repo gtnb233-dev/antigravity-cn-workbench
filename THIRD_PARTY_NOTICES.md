@@ -20,7 +20,7 @@ Antigravity CN Workbench（仓库目录名 antigravity-cn-toolbox）是独立整
 - 采用版本：v3.5.1（官方 Release [v3.5.1](https://github.com/Minglink/Antigravity-jailbreak/releases/tag/v3.5.1)，资产 `Antigravity-Armor-Break-v3.5.1.zip`，SHA-256 `1da0a92ec280263cb2c1a40449cc1241745f93bae6b7b24c7319a77076a09b2a`）
 - 许可证：项目自带非商业许可（见 vendor/agarmor/LICENSE，根 LICENSE 同文）；不用于销售、付费课程或付费服务。
 - 位置：vendor/agarmor/
-- 改动：仅 agarmor.config.json 由工具箱写入 divert.port=50100、divert.proxy=http://127.0.0.1:7890、freeze.enabled=true；核心代码、资源、profiles、测试保持 v3.5.1 发布内容（265 个归档文件逐字节核对，唯独配置保留本机代理定制）。
+- 改动：agarmor.config.json 由工具箱写入 divert.port=50100、divert.proxy=http://127.0.0.1:7890、freeze.enabled=true；v1.0.9 起默认兼容通道写 divert.mode=passthrough、banner.enabled=false。`vendor/agarmor/src/layers/outbound.mjs` 的 `injectIntoFirstText` 修复 SSE 克隆帧缺少空行分隔（CRLF/LF），并在 `tests/banner.test.mjs` 增加两条回归；其余上游核心、资源、profiles 保持 v3.5.1 发布内容。兼容模式暂停调用上游 jailbreak 提示词注入，不删除上游源码或既有备份，旧模式可通过配置显式选择。
 
 ## 3. agy-unlock-analog / 地区解锁继任分支
 

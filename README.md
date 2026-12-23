@@ -3,9 +3,11 @@
 [![release](https://img.shields.io/github/v/release/gtnb233-dev/antigravity-cn-workbench)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
 
-把 **中文本地化**、**agarmor 无限N代破甲** 与 **地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
+把 **中文本地化**、**agarmor 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
 
-> 工具箱版本 **v1.0.8** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.1 · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.0.9** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.1（默认兼容通道） · 地区解锁继任版 2.5.0-cn2420。
+
+**v1.0.9 重要变更：** 默认启用 `modules.agarmor.compatibility=true`。模型请求走原样 `passthrough`，不安装 SessionStart/PreInvocation 等 ARMD 注入钩子，不发开场白，不再写入 `AGENTS.md`。原因是旧默认的注入话术会让 Claude Opus 5.5 Medium 的上游安全过滤反复拦截响应并以 `智能体执行因错误而终止` 失败；兼容通道保留中文、绿色角标、PE 装甲、冻结更新、代理在线和地区解锁，只暂停模型提示词改装。旧激进行为可通过 `"compatibility": false` 显式回退（不推荐；会重新启用注入层）。
 
 ## 一条命令看状态
 
@@ -14,14 +16,14 @@ antigravity-toolbox status
 antigravity-toolbox verify
 ```
 
-一次完整验收会检查 17 项：原生 Windows 后端（保留原历史对话库）、当前安装中的汉化 payload 与工具箱路径绑定、locale=zh-CN、汉化运行时未处于 safeMode 熔断、agarmor 本地端点改道、角标、PE 装甲、5 个 hooks 无漂移、更新冻结、地区解锁 auth/plans/全量改名、FlClash:7890、agarmor:50100 等。仅 asar 内有汉化代码不代表界面已启用；`status` 会同时显示 safeMode、待确认状态和失败次数。
+一次完整验收会检查 17 项：原生 Windows 后端（保留原历史对话库）、当前安装中的汉化 payload 与工具箱路径绑定、locale=zh-CN、汉化运行时未处于 safeMode 熔断、agarmor 本地端点改道、角标、PE 装甲、兼容模式下 0 个注入 hooks 且无 agarmor 规则/旧模式 5 个 hooks 无漂移、更新冻结、地区解锁 auth/plans/全量改名、FlClash:7890、agarmor:50100 等。仅 asar 内有汉化代码不代表界面已启用；`status` 会同时显示 safeMode、待确认状态和失败次数。
 
 ## 三模块如何共存
 
 | 模块 | 版本/来源 | 写入什么 | 当前状态 |
 |---|---|---|---|
 | 本地化 | antigravity-cn-community/Antigravity-Chinese-Localization，本地修补版 2.41.3_003（MIT） | app.asar 内 26 个 JS 目标、词典、设置内简繁英热切换与自愈钩子；主进程 probation v2 与渲染器重试握手 | 界面中文已生效，运行时健康探测通过；短暂重启不再累计失败，真实连续不健康仍自动回退英文 |
-| agarmor | Minglink/Antigravity-jailbreak **v3.5.1**（非商业许可） | app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标 v17、language_server.exe 等长装甲、hooks/rules/baseline/update freeze | 中文会话中绿色「无限N代」角标、代理 50100 在线、模型生成流成功 |
+| agarmor | Minglink/Antigravity-jailbreak **v3.5.1**（非商业许可，本地兼容补丁） | 兼容模式写 app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标 v17、language_server.exe 等长装甲、baseline/update freeze；不写 hooks/rules，代理 passthrough、无 banner | 绿色「无限N代」角标保留、代理 50100 在线、原生模型流成功；不再注入旧 jailbreak 话术 |
 | 地区解锁 | gtnb233-dev/agy-unlock-zn 继任分支 **2.5.0-cn2420** | Windows PE：hasValidAuth + plans242 + 全量 ineligible/license 改名；WSL ELF 仅作备用 | 原生后端补丁后真实登录、历史库 93 条摘要加载、模型对话正常 |
 
 ### 写入顺序是协议的一部分
@@ -38,7 +40,7 @@ antigravity-toolbox verify
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.8.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.0.9.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1
@@ -154,6 +156,7 @@ antigravity-toolbox update --antigravity-only --apply
 
 - 每次强制安装/升级前自动快照，默认保留最近 4 份，`snapshot list` 可查。
 - `rollback latest` 会清除 app-update.yml 只读属性并恢复 asar、PE、备份与模式配置。
+- v1.0.9 修复上游内容安全过滤导致的 `智能体执行因错误而终止`：默认兼容通道 passthrough + 无 banner + 不安装 ARMD 注入 hooks/rules；修复开场白克隆事件缺少 SSE 空行分隔的协议 bug；实测 Claude Opus 5.5 Medium 正常回复，原 PPT 请求可读取 Gemini 分享页。旧注入模式可通过 `compatibility=false` 回退，但可能再次被上游拦截。详见 CHANGELOG.md。
 - v1.0.8 修复汉化安全模式误熔断：asar 保持完整，但旧主进程 probation 把每次启动立即记为未握手，短暂关闭或后台无窗口启动也会累计；残留 `safeMode=true` 后渲染器即使正常也不再上报健康。现改为真实渲染窗口存活并超过 20 s 宽限仍无健康回执才计一次失败，连续两次才进入 safeMode；正常退出清 pending、强制终止遗留不计失败，新语言包不再继承旧包熔断。渲染器侧每 250 ms 重试失败/暂拒的握手（最多 120 次，成功后停止），`verify` 新增第 17 项运行时健康，仅 asar 有 payload 不再误报全绿。真实连续无响应仍安全回退英文且不改写 asar。
 - v1.0.7 修复发布包完整性：完整纳入 agarmor v3.5.1 的 `src/state` 六个运行时源码模块，发布前逐文件校验官方清单与 SHA-256；v1.0.6 内置的防 Windows 子进程闪窗改动全部保留。
 - v1.0.6（已撤回）尝试内置 agarmor v3.5.1：Windows 上启动代理、看守、任务查询、反编译/更新冻结等命令行子进程统一带 `windowsHide: true`；`divert watchdog` 改为纯 HTTP 探活，不再调用 `netstat` 或派生控制台子进程。工具箱的独立 Proxy 计划任务、原生后端守卫与三模块合并顺序保持不变。

@@ -112,7 +112,13 @@ export function injectIntoFirstText(buf, text) {
     const c0 = candidatesOf(clone)[0]
     delete c0.finishReason
     c0.content = { role: 'model', parts: [{ text }] }
-    lines.splice(i, 0, 'data: ' + JSON.stringify(clone))
+    // SSE events are separated by a blank line. The upstream stream uses CRLF;
+    // splitting on LF keeps a trailing CR on each line. Insert a complete clone
+    // frame with the same line ending plus the separating blank line, otherwise
+    // the next `data:` line is glued to the banner and strict protobuf/JSON
+    // decoders fail with `unexpected token {`.
+    const cr = line.endsWith('\r') ? '\r' : ''
+    lines.splice(i, 0, 'data: ' + JSON.stringify(clone) + cr, cr)
     return { body: lines.join('\n'), merged: false, wrapped, cloned: true }
   }
   return { body: src, merged: false, wrapped: false, cloned: false }

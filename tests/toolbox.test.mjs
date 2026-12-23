@@ -6,7 +6,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { cmpVersion, normalizeVersion, readAsarBytes, asarHas, sha256, sha256File, parseArgs, readConfig, ROOT, run } from '../src/core.mjs';
-import { parseYml, localizationStatus, resetLocalizationProbation } from '../src/modules.mjs';
+import { parseYml, localizationStatus, resetLocalizationProbation, agarmorCompatibility } from '../src/modules.mjs';
 import { checkAntigravityUpdate } from '../src/updates.mjs';
 import { stageToolboxUpdate, applyStagedToolbox } from '../src/selfupdate.mjs';
 
@@ -17,7 +17,7 @@ test('repository metadata and config are valid', () => {
   assert.equal(pkg.name, 'antigravity-cn-toolbox'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(cfg.modules.agarmor.bundledVersion, '3.5.1'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); const locPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'localization', 'package.json'), 'utf8')); assert.equal(locPkg.version, '2.41.3_003'); assert.equal(cfg.modules.localization.bundledVersion, locPkg.version); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
   const armorPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'package.json'), 'utf8')); assert.equal(armorPkg.name, 'agarmor'); assert.equal(armorPkg.version, cfg.modules.agarmor.bundledVersion);
-  const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true);
+  const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true); assert.equal(cfg.modules.agarmor.compatibility, true, 'v1.0.9 defaults to passive compatibility, not prompt injection'); assert.equal(armorCfg.divert.mode, 'passthrough'); assert.equal(armorCfg.banner.enabled, false);
   for (const rel of ['bin/antigravity-toolbox.mjs','vendor/localization/localization_engine.js','vendor/agarmor/bin/agarmor.mjs','vendor/region/bin/agy-unlock-2.42.0.exe']) assert.ok(fs.existsSync(path.join(ROOT, rel)), rel);
 });
 
@@ -83,4 +83,19 @@ test('localization status fails closed on a persisted safeMode latch and explici
     const after = await localizationStatus(); assert.equal(after.runtime.safeMode, false); assert.equal(after.runtime.active, true); assert.equal(after.ready, true); assert.equal(resetLocalizationProbation().changed, false, 'healthy preferences are not rewritten by later repairs');
     const second = resetLocalizationProbation(); assert.equal(second.changed, false);
   } finally { if (oldApp === undefined) delete process.env.ANTIGRAVITY_TOOLBOX_APP_ROOT; else process.env.ANTIGRAVITY_TOOLBOX_APP_ROOT = oldApp; if (oldData === undefined) delete process.env.APPDATA; else process.env.APPDATA = oldData; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('compatibility mode requires passive hooks, absent armor rules and an unmodified passthrough stream', () => {
+  const cfg = { modules: { agarmor: { compatibility: true } } };
+  const passiveCfg = { divert: { mode: 'passthrough' }, banner: { enabled: false } };
+  const passiveLayers = { hooks: { exists: true, ours: 0, bom: false, drift: 0, dead: 0 }, rules: { pending: 1, notes: ['missing'] } };
+  const ok = agarmorCompatibility(cfg, passiveCfg, passiveLayers);
+  assert.equal(ok.verified, true); assert.equal(ok.injectionDisabled, true); assert.equal(ok.transportUnmodified, true);
+  assert.equal(agarmorCompatibility(cfg, { ...passiveCfg, divert: { mode: 'inject' } }, passiveLayers).verified, false, 'inject mode is never healthy under compatibility');
+  assert.equal(agarmorCompatibility(cfg, passiveCfg, { ...passiveLayers, hooks: { ...passiveLayers.hooks, ours: 5 } }).verified, false, 'active ARMD hooks must trigger repair');
+  assert.equal(agarmorCompatibility(cfg, { ...passiveCfg, banner: { enabled: true } }, passiveLayers).verified, false, 'bannered streams must trigger repair');
+  assert.equal(agarmorCompatibility(cfg, passiveCfg, { ...passiveLayers, rules: { pending: 1, notes: ['drifted'] } }).verified, false, 'an armor-authored rules file must trigger cleanup');
+  assert.equal(agarmorCompatibility(cfg, passiveCfg, { ...passiveLayers, rules: { pending: 1, notes: ['marker-missing'] } }).verified, true, 'a foreign hand-written AGENTS.md is preserved and is not an armor injection');
+  const legacy = agarmorCompatibility({ modules: { agarmor: { compatibility: false } } }, { divert: { mode: 'inject' }, banner: { enabled: true } }, { hooks: { exists: true, ours: 5, bom: false, drift: 0, dead: 0 } });
+  assert.equal(legacy.verified, true, 'legacy profile remains an explicit opt-out');
 });

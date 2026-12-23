@@ -187,7 +187,11 @@ export async function combinedStatus() {
   const cfg = readConfig(); const version = readHostVersion(); const a = agarmorStatus(); const l = await localizationStatus(cfg); const r = regionStatus(); const n = nativeModeStatus();
   const layers = a.data?.layers || {};
   const ideBadge = Boolean(l.hasPayload && layers.ide?.local && layers.ide?.badged);
-  const hooksOk = Boolean(layers.hooks && layers.hooks.exists && layers.hooks.ours >= 5 && (layers.hooks.drift || 0) === 0 && (layers.hooks.dead || 0) === 0);
+  const armorCfg = readJson(path.join(agarmorDir(), 'agarmor.config.json'), {});
+  const compatibility = agarmorCompatibility(cfg, armorCfg, layers);
+  // In compatibility mode health means the opposite of legacy: zero injected
+  // hooks, no armor-authored AGENTS.md, and a passthrough proxy with no banner.
+  const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified : Boolean(layers.hooks && layers.hooks.exists && layers.hooks.ours >= 5 && (layers.hooks.drift || 0) === 0 && (layers.hooks.dead || 0) === 0);
   const armorOk = Boolean(layers.binary?.armored && layers.binary?.coverage >= 0.9);
   const frozen = Boolean(layers.update?.frozen);
   const fl = await tcpOpen(7890), ag = await tcpOpen(cfg.modules.agarmor.port || 50100);
@@ -195,10 +199,20 @@ export async function combinedStatus() {
   return {
     toolbox: { name: 'antigravity-cn-toolbox', version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, root: ROOT },
     host: { root: appRoot(), version, supported, native: n.native, originalStore: n.originalStoreExists, originalSummaries: n.originalSummariesExists, originalBackup: n.originalBackupExists },
-    modules: { localization: l, agarmor: { layers, raw: a.data, exitCode: a.exitCode }, region: r },
+    modules: { localization: l, agarmor: { layers, raw: a.data, exitCode: a.exitCode, compatibility }, region: r },
     services: { flclash7890: fl, agarmor50100: ag },
     checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, localized: l.hasPayload, payloadBuiltIntoCurrentRoot: l.prefRootOk, locale: l.localeOk, localizationRuntime: Boolean(l.runtime?.active), agarmorEndpoint: Boolean(layers.ide?.local), agarmorBadge: Boolean(layers.ide?.badged), agarmorBothLabels: ideBadge, agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
   };
+}
+export function agarmorCompatibility(cfg, armorCfg = {}, layers = {}) {
+  const enabled = cfg?.modules?.agarmor?.compatibility === true;
+  const mode = String(armorCfg?.divert?.mode || '');
+  const bannerEnabled = armorCfg?.banner?.enabled !== false;
+  const hooks = layers.hooks || {};
+  const ruleNotes = Array.isArray(layers.rules?.notes) ? layers.rules.notes : [];
+  const injectionDisabled = Boolean(hooks.exists && hooks.ours === 0 && (hooks.bom || false) === false && (hooks.drift || 0) === 0 && (hooks.dead || 0) === 0 && (ruleNotes.includes('missing') || ruleNotes.includes('marker-missing')));
+  const transportUnmodified = mode === 'passthrough' && !bannerEnabled;
+  return { enabled, mode, bannerEnabled, injectionDisabled, transportUnmodified, verified: enabled ? injectionDisabled && transportUnmodified : mode === 'inject' && bannerEnabled };
 }
 function cmpLoose(a, b) { const aa = String(a).split('.').map(Number), bb = String(b).split('.').map(Number); const n = Math.max(aa.length, bb.length, 3); for (let i = 0; i < n; i++) { const d = (aa[i] || 0) - (bb[i] || 0); if (d) return d > 0 ? 1 : -1; } return 0; }
 export function allGreen(s) { const checks = s && s.checks ? s.checks : (s || {}); return Object.values(checks).every(v => typeof v !== 'boolean' || v); }

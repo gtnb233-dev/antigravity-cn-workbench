@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.9 — 2026-12-23
+
+### 修复上游内容安全过滤循环终止，新增默认兼容通道并修复 SSE 首轮开场白分隔
+- 现象：Antigravity「Refactor Content For PPT」请求 Antigravity 的 Google 分享链接后显示 `Error Unknown: 智能体执行因错误而终止`。会话数据库中的上游错误为 `response was blocked by content safety filters`，同一轨迹连续 4 次响应尝试被拦，最终 `Output retries exhausted after 4 attempts`。
+- 根因一（上游响应）：旧默认 `inject` 通道配合 agarmor 自带的 SessionStart/PreInvocation/PostInvocation 钩子、`AGENTS.md` 及 `home` 框架，把对抗式话术和本地规则注入每次模型调用；Claude Opus 5.5 Medium 在本次请求上反复被上游安全过滤拦截。代理的 `probeGate` 又把同一条不可见错误流重试并换轨迹，单次 UI 请求放大成多轮无效调用。
+- 修复一（兼容通道）：`toolbox.config.json` 的 `modules.agarmor.compatibility` 默认改为 `true`。`repair` 写 `divert.mode=passthrough`、`banner.enabled=false`，只安装 baseline/ide/binary/update 层，不再安装 rules/hooks 注入层，并只用 agarmor 自带回滚清除自己的钩子；只删除带 `<!-- agarmor v1 -->` 标记的规则文件，外来手写钩子或规则保留。保留中文界面、绿色「无限N代」角标、PE 装甲、更新冻结、本地代理与地区解锁。`status`/`verify` 在兼容模式下要求注入钩子数为 0、无 agarmor 规则且代理确为 passthrough+无 banner，发现回漂会再次修复。
+- 根因二（协议层 bug）：`src/layers/outbound.mjs` 的 `injectIntoFirstText` 插入开场白克隆事件时只拼 `data:` 行，没有补 SSE 要求的空行分隔；对上游 CRLF 流会把开场白和第一个真实事件粘在同一事件中。停用开场白后在干净新会话已验证原请求收到正常回答；若开启旧模式，该协议 bug 会导致 `decoding CCPA SSE response: proto: syntax error (line 2:1): unexpected token {`。
+- 修复二：克隆事件按原始换行风格补全 `data: ...\r\n\r\n`（或 LF 空行）。新增 CRLF/LF 事件边界和信封字段保持的回归测试。
+- 实测：在清理后的新会话，简单请求「请只回复四个字：连接正常」返回「连接正常」；用户原始 PPT 分享请求已正常进入 Gemini Share Reader 浏览分享页并开始整理设计，日志为 `PASS 200 /v1internal:streamGenerateContent?alt=sse`，不再出现 `PROBE-BAD`/`INJECT-GIVEUP`。旧会话中已经记录的错误历史不会自动消失，应在新会话重试。
+- 回退旧激进模式：把 `toolbox.config.json` 或已装配置的 `modules.agarmor.compatibility` 设为 `false` 再运行 `repair --force --relaunch`；这会重新启用 inject/rules/hooks/banner，但可能再次触发上游安全过滤。
+
 ## v1.0.8 — 2026-12-21
 
 ### 修复汉化安全模式误熔断，恢复中文并纳入运行时验收

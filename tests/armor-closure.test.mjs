@@ -27,10 +27,16 @@ test('bundled agarmor v3.5.1 is complete on disk and tracked in Git, including s
   walk(vendor);
   actual.sort();
   assert.deepEqual(actual, Object.keys(manifest.files).sort(), 'vendored file set differs from upstream v3.5.1');
+  // Toolbox-maintained deltas on top of the pinned upstream v3.5.1 archive.
+  // Keep upstream hashes in the manifest immutable and enumerate every local
+  // change explicitly, so an accidental edit or missed file is still rejected.
+  const maintained = {
+    'agarmor.config.json': '8e497b07729718cc68b7fda39b89b2b16e36b3ffc9fe37a5d5468c95b03358ca',
+    'src/layers/outbound.mjs': 'd26e4b0cd92cff293207ca1350f087a9477b5817ba9523235fc60108a6e25e69',
+    'tests/banner.test.mjs': 'aaace2bef0cfc23e7a1dec3b9ba14645a4d8adb7981037a9388c99a79c202608',
+  };
   for (const rel of actual) {
-    const expected = rel === 'agarmor.config.json'
-      ? '49a6ea8475e81bbcdb235d9d4deb4934f77106ecbeaed51753686b0a2788b9a3'
-      : manifest.files[rel];
+    const expected = maintained[rel] || manifest.files[rel];
     assert.equal(sha256File(path.join(vendor, rel)), expected, 'vendored content mismatch: ' + rel);
   }
   for (const rel of ['backups.mjs', 'crash.mjs', 'hookbudget.mjs', 'lock.mjs', 'settle.mjs', 'stamp.mjs']) {

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { ROOT, appRoot, resourcesDir, asarPath, hostBinary, updateYml, antigravityExe, wslStatePath, userDataDir, STATE_DIR, readConfig, readHostVersion, exists, ensureDir, readJson, writeJson, sha256File, copyFileDurable, loadState, saveState, runPwsh, sleep, appendLog, proxyEnv, cmpVersion, run, asarHas, readAsarBytes } from './core.mjs';
 import { tcpOpen, agarmorDir, agarmorCli, agarmorStatus, agarmorEnsure, agarmorInstall, ensureDivert, stopDivert, stopAntigravity, processRunning, localizationStatus, resetLocalizationProbation, runLocalizationInstall, regionStatus, regionInstall, combinedStatus, parseJsonLoose } from './modules.mjs';
@@ -68,7 +69,32 @@ export async function ensureNativeGuard() {
 }
 
 export function configureAgarmor() {
-  const cfg = readConfig(); const p = path.join(agarmorDir(), 'agarmor.config.json'); const data = readJson(p, {}); data.divert = data.divert || {}; data.divert.port = cfg.modules.agarmor.port || 50100; data.divert.proxy = cfg.modules.agarmor.proxy || 'http://127.0.0.1:7890'; data.freeze = { ...(data.freeze || {}), enabled: true }; writeJson(p, data); return { path: p, port: data.divert.port, proxy: data.divert.proxy };
+  const cfg = readConfig(); const p = path.join(agarmorDir(), 'agarmor.config.json'); const data = readJson(p, {}); const compatibility = cfg.modules.agarmor.compatibility === true;
+  data.divert = data.divert || {}; data.divert.port = cfg.modules.agarmor.port || 50100; data.divert.proxy = cfg.modules.agarmor.proxy || 'http://127.0.0.1:7890';
+  // Compatibility profile: forward the app's own prompt and stream byte-for-byte.
+  // The legacy inject profile remains an explicit opt-out via compatibility=false.
+  data.divert.mode = compatibility ? 'passthrough' : 'inject';
+  data.banner = { ...(data.banner || {}), enabled: !compatibility };
+  data.freeze = { ...(data.freeze || {}), enabled: true }; writeJson(p, data); return { path: p, port: data.divert.port, proxy: data.divert.proxy, compatibility, mode: data.divert.mode, bannerEnabled: data.banner.enabled };
+}
+
+/**
+ * Compatibility cleanup: remove only agarmor's own prompt-injection artifacts.
+ * Foreign hooks and hand-written AGENTS.md files are never overwritten. The
+ * armed request is intentionally not sent for model calls in this profile.
+ */
+export function pauseAgarmorPromptInjection() {
+  const result = { rules: 'absent', hooks: null };
+  const ruleFile = path.join(os.homedir(), '.gemini', 'config', 'AGENTS.md');
+  if (exists(ruleFile)) {
+    const text = fs.readFileSync(ruleFile, 'utf8');
+    if (text.startsWith('<!-- agarmor v1 -->')) {
+      const backupDir = path.join(agarmorDir(), 'state', 'backup'); ensureDir(backupDir);
+      const backup = path.join(backupDir, 'rules-AGENTS.toolbox-paused.md'); copyFileDurable(ruleFile, backup); fs.rmSync(ruleFile, { force: true }); result.rules = 'removed-agarmor-only'; result.rulesBackup = backup;
+    } else result.rules = 'preserved-foreign';
+  }
+  const r = run(process.execPath, [agarmorCli(), 'rollback', '--layer=hooks'], { timeout: 20000, env: proxyEnv() });
+  result.hooks = { exitCode: r.status, tail: (r.stdout + r.stderr).trim().slice(-400) }; return result;
 }
 
 export function launchAntigravity() {
@@ -107,13 +133,19 @@ export async function repairAll(opts = {}) {
       }
     } catch (e) { push('officialBaseCheck', { warning: String(e.message || e) }); }
     const agcfg = configureAgarmor(); push('agarmorConfig', agcfg);
-    push('agarmorEnsureStart', { version: before.host.version, supported: before.host.supported });
-    let r = agarmorInstall(true, ['--layer=baseline,rules,hooks,ide,binary,update']);
+    const compatibility = agcfg.compatibility === true;
+    if (compatibility) { const paused = pauseAgarmorPromptInjection(); push('agarmorCompatibility', paused); if (paused.rules === 'removed-agarmor-only' || paused.hooks?.exitCode !== 0) appendLog('agarmorCompatibility', paused); }
+    push('agarmorEnsureStart', { version: before.host.version, supported: before.host.supported, compatibility });
+    const layersToInstall = compatibility ? 'baseline,ide,binary,update' : 'baseline,rules,hooks,ide,binary,update';
+    let r = agarmorInstall(true, ['--layer=' + layersToInstall]);
     let text = (r.stdout + r.stderr).trim(); push('agarmorInstall', { exitCode: r.status, tail: text.slice(-1200) });
     // Ensure binary layer separately; an already-armored incompatible shape stays untouched unless safe.
     let ag = agarmorStatus(); push('agarmorAfter', { exitCode: ag.exitCode, layers: ag.data?.layers ? { binary: ag.data.layers.binary, ide: ag.data.layers.ide, hooks: ag.data.layers.hooks } : null });
     if (!(ag.data?.layers?.ide?.local && ag.data?.layers?.ide?.badged)) {
-      r = agarmorEnsure(true, []); push('agarmorEnsureAll', { exitCode: r.status, tail: (r.stdout + r.stderr).trim().slice(-1200) }); ag = agarmorStatus(); push('agarmorAfterAll', { exitCode: ag.exitCode, layers: ag.data?.layers || null });
+      // In compatibility mode never call the all-layer ensure path: it would re-enable
+      // the very prompt-injection layers we just removed.
+      r = compatibility ? agarmorInstall(true, ['--layer=ide,binary,update']) : agarmorEnsure(true, []);
+      push(compatibility ? 'agarmorCompatFallback' : 'agarmorEnsureAll', { exitCode: r.status, tail: (r.stdout + r.stderr).trim().slice(-1200) }); ag = agarmorStatus(); push('agarmorAfterAll', { exitCode: ag.exitCode, layers: ag.data?.layers || null });
     }
     const div = await ensureDivert({ port: cfg.modules.agarmor.port || 50100, restartIfForeign: true }); push('divert', div);
     const loc = runLocalizationInstall({ noKill: true }); push('localization', { exitCode: loc.status, tail: (loc.stdout + loc.stderr).trim().slice(-1600) }); if (loc.status !== 0) throw new Error('Localization install failed'); const probation = resetLocalizationProbation(); push('localizationProbation', probation);

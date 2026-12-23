@@ -65,6 +65,26 @@ test('注入：首帧没有 parts 时往后找', () => {
   assert.equal(f[1].response.candidates[0].content.parts[0].text, DEFAULT_TEXT)
 })
 
+test('注入：CRLF 上游的克隆帧保持独立 SSE 事件，不污染下一帧', () => {
+  const upstream = 'data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":""}]}}],"usageMetadata":{"promptTokenCount":48015},"modelVersion":"claude-opus-5-5-medium","responseId":"R-CRLF"},"traceId":"T1","metadata":{}}\r\n\r\ndata: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"连接正常"}]},"finishReason":"STOP"}],"responseId":"R-CRLF"},"traceId":"T1","metadata":{}}\r\n\r\n'
+  const out = withBanner(Buffer.from(upstream), cfg).body
+  const blocks = out.split(/\r?\n\r?\n/).filter(Boolean)
+  assert.equal(blocks.length, 3, 'banner + original two upstream events must be separated by blank lines')
+  for (const block of blocks) assert.doesNotMatch(block, /\ndata:/, 'a data line must never be concatenated into the previous event')
+  const events = blocks.map((b) => JSON.parse(b.replace(/^data: /, '')))
+  assert.equal(events.map((e) => e.response.candidates[0].content.parts[0].text).join('|'), DEFAULT_TEXT + '||连接正常')
+})
+
+test('注入：LF 上游同样保留事件边界', () => {
+  const upstream = 'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"想法"}]}}]}\n\nnext'
+  const out = withBanner(Buffer.from(upstream), cfg).body
+  const head = out.slice(0, out.indexOf('next'))
+  const blocks = head.split(/\r?\n\r?\n/).filter(Boolean)
+  assert.equal(blocks.length, 2)
+  for (const b of blocks) assert.ok(b.startsWith('data: '))
+  assert.equal(JSON.parse(blocks[0].slice(6)).candidates[0].content.parts[0].text, DEFAULT_TEXT)
+})
+
 test('注入：坏行跳过、不影响后续', () => {
   const upstream = 'data: {oops\n\ndata: {"candidates":[{"content":{"parts":[{"text":"X"}]}}]}\n\n'
   const out = withBanner(Buffer.from(upstream), cfg).body
