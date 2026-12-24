@@ -192,7 +192,8 @@ export async function combinedStatus() {
   // In compatibility mode health means the opposite of legacy: zero injected
   // hooks, no armor-authored AGENTS.md, and a passthrough proxy with no banner.
   const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified : Boolean(layers.hooks && layers.hooks.exists && layers.hooks.ours >= 5 && (layers.hooks.drift || 0) === 0 && (layers.hooks.dead || 0) === 0);
-  const armorOk = Boolean(layers.binary?.armored && layers.binary?.coverage >= 0.9);
+  // v3.5.4 reports binary residual count; older profiles reported positive coverage.
+  const armorOk = Boolean(layers.binary?.armored && (layers.binary?.residual === 0 || layers.binary?.coverage >= 0.9));
   const frozen = Boolean(layers.update?.frozen);
   const fl = await tcpOpen(7890), ag = await tcpOpen(cfg.modules.agarmor.port || 50100);
   const supported = Boolean(version && cmpLoose(version, cfg.supportedHost.min) >= 0 && cmpLoose(version, cfg.supportedHost.maxTested) <= 0);
@@ -210,7 +211,12 @@ export function agarmorCompatibility(cfg, armorCfg = {}, layers = {}) {
   const bannerEnabled = armorCfg?.banner?.enabled !== false;
   const hooks = layers.hooks || {};
   const ruleNotes = Array.isArray(layers.rules?.notes) ? layers.rules.notes : [];
-  const injectionDisabled = Boolean(hooks.exists && hooks.ours === 0 && (hooks.bom || false) === false && (hooks.drift || 0) === 0 && (hooks.dead || 0) === 0 && (ruleNotes.includes('missing') || ruleNotes.includes('marker-missing')));
+  // v3.5.4: hooks.ours is the count of active armor-* entries. hooks.drift counts
+  // dormant deployed helper scripts that differ from the new upstream assets;
+  // it must not fail compatibility while zero armor hooks are active. Active
+  // hooks with failed liveness still set hooks.dead and fail here.
+  const oursCount = Array.isArray(hooks.ours) ? hooks.ours.length : Number(hooks.ours || 0);
+  const injectionDisabled = Boolean(hooks.exists && oursCount === 0 && (hooks.bom || false) === false && !(hooks.dead > 0) && (ruleNotes.includes('missing') || ruleNotes.includes('marker-missing')));
   const transportUnmodified = mode === 'passthrough' && !bannerEnabled;
   return { enabled, mode, bannerEnabled, injectionDisabled, transportUnmodified, verified: enabled ? injectionDisabled && transportUnmodified : mode === 'inject' && bannerEnabled };
 }

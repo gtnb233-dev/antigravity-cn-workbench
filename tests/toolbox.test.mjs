@@ -92,6 +92,9 @@ test('compatibility mode requires passive hooks, absent armor rules and an unmod
   const passiveLayers = { hooks: { exists: true, ours: 0, bom: false, drift: 0, dead: 0 }, rules: { pending: 1, notes: ['missing'] } };
   const ok = agarmorCompatibility(cfg, passiveCfg, passiveLayers);
   assert.equal(ok.verified, true); assert.equal(ok.injectionDisabled, true); assert.equal(ok.transportUnmodified, true);
+  const v354 = agarmorCompatibility(cfg, passiveCfg, { ...passiveLayers, hooks: { exists: true, ours: 0, bom: false, drift: 3 } });
+  assert.equal(v354.verified, true, 'v3.5.4 numeric active-hook count 0 stays healthy even when dormant deployed scripts differ from new assets');
+  assert.equal(agarmorCompatibility(cfg, passiveCfg, { ...passiveLayers, hooks: { exists: true, ours: 5, bom: false, drift: 0, dead: 1 } }).verified, false, 'dead active hooks must trigger repair');
   assert.equal(agarmorCompatibility(cfg, { ...passiveCfg, divert: { mode: 'inject' } }, passiveLayers).verified, false, 'inject mode is never healthy under compatibility');
   assert.equal(agarmorCompatibility(cfg, passiveCfg, { ...passiveLayers, hooks: { ...passiveLayers.hooks, ours: 5 } }).verified, false, 'active ARMD hooks must trigger repair');
   assert.equal(agarmorCompatibility(cfg, { ...passiveCfg, banner: { enabled: true } }, passiveLayers).verified, false, 'bannered streams must trigger repair');
