@@ -74,6 +74,9 @@ export function configureAgarmor() {
   // Compatibility profile: forward the app's own prompt and stream byte-for-byte.
   // The legacy inject profile remains an explicit opt-out via compatibility=false.
   data.divert.mode = compatibility ? 'passthrough' : 'inject';
+  // v3.5.4 upstream defaults: full context, zero-delay streaming; the optional
+  // scoped allowlist applies shaping only to selected conversations at runtime.
+  if (data.divert) { if (data.divert.probeGate === undefined) data.divert.probeGate = false; if (data.divert.maxHistoryTurns === undefined) data.divert.maxHistoryTurns = 0; if (data.divert.frame === undefined) data.divert.frame = 'home'; }
   data.banner = { ...(data.banner || {}), enabled: !compatibility };
   data.freeze = { ...(data.freeze || {}), enabled: true }; writeJson(p, data); return { path: p, port: data.divert.port, proxy: data.divert.proxy, compatibility, mode: data.divert.mode, bannerEnabled: data.banner.enabled };
 }

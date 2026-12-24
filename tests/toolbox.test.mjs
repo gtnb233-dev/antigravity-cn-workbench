@@ -9,13 +9,14 @@ import { cmpVersion, normalizeVersion, readAsarBytes, asarHas, sha256, sha256Fil
 import { parseYml, localizationStatus, resetLocalizationProbation, agarmorCompatibility } from '../src/modules.mjs';
 import { checkAntigravityUpdate } from '../src/updates.mjs';
 import { stageToolboxUpdate, applyStagedToolbox } from '../src/selfupdate.mjs';
+import { armorStatus, enableArmorTarget, disableArmorTarget } from '../src/armor.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agy-toolbox-test-'));
 
 test('repository metadata and config are valid', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')); const cfg = readConfig();
   assert.equal(pkg.name, 'antigravity-cn-toolbox'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(cfg.modules.agarmor.bundledVersion, '3.5.1'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); const locPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'localization', 'package.json'), 'utf8')); assert.equal(locPkg.version, '2.41.3_003'); assert.equal(cfg.modules.localization.bundledVersion, locPkg.version); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
+  assert.equal(cfg.modules.agarmor.bundledVersion, '3.5.4'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); const locPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'localization', 'package.json'), 'utf8')); assert.equal(locPkg.version, '2.41.3_003'); assert.equal(cfg.modules.localization.bundledVersion, locPkg.version); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
   const armorPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'package.json'), 'utf8')); assert.equal(armorPkg.name, 'agarmor'); assert.equal(armorPkg.version, cfg.modules.agarmor.bundledVersion);
   const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true); assert.equal(cfg.modules.agarmor.compatibility, true, 'v1.0.9 defaults to passive compatibility, not prompt injection'); assert.equal(armorCfg.divert.mode, 'passthrough'); assert.equal(armorCfg.banner.enabled, false);
   for (const rel of ['bin/antigravity-toolbox.mjs','vendor/localization/localization_engine.js','vendor/agarmor/bin/agarmor.mjs','vendor/region/bin/agy-unlock-2.42.0.exe']) assert.ok(fs.existsSync(path.join(ROOT, rel)), rel);
@@ -98,4 +99,19 @@ test('compatibility mode requires passive hooks, absent armor rules and an unmod
   assert.equal(agarmorCompatibility(cfg, passiveCfg, { ...passiveLayers, rules: { pending: 1, notes: ['marker-missing'] } }).verified, true, 'a foreign hand-written AGENTS.md is preserved and is not an armor injection');
   const legacy = agarmorCompatibility({ modules: { agarmor: { compatibility: false } } }, { divert: { mode: 'inject' }, banner: { enabled: true } }, { hooks: { exists: true, ours: 5, bom: false, drift: 0, dead: 0 } });
   assert.equal(legacy.verified, true, 'legacy profile remains an explicit opt-out');
+});
+test('scoped armor enable/disable is exact-UUID, persistent, reversible and isolates other conversations', () => {
+  const dir = tmp(); const file = path.join(dir, 'vendor', 'agarmor', 'state', 'scoped-armor.json'); const target = '8b92c6c4-de7b-4ac3-a465-b6fa93e1aa1b'; const other = '11111111-2222-4333-8444-555555555555';
+  try {
+    let s = armorStatus(file); assert.equal(s.enabled, false); assert.deepEqual(s.targets, []); assert.equal(s.paused, false);
+    assert.throws(() => enableArmorTarget('not-a-uuid', file), /UUID/); assert.throws(() => enableArmorTarget('8b92c6c4', file), /UUID/);
+    s = enableArmorTarget(target.toUpperCase(), file, 'Android anti-cheat engineering task'); assert.equal(s.enabled, true); assert.deepEqual(s.active, [target]); assert.equal(s.targets[0].id, target); assert.equal(s.targets[0].note, 'Android anti-cheat engineering task');
+    s = enableArmorTarget(target, file); assert.equal(s.targets.length, 1, 're-enabling is idempotent');
+    s = enableArmorTarget(other, file); assert.equal(s.targets.length, 2); assert.deepEqual(armorStatus(file).active.sort(), [target, other].sort(), 'policy persists to disk');
+    s = disableArmorTarget(undefined, file); assert.equal(s.enabled, false); assert.equal(s.paused, true); assert.equal(s.targets.length, 2, 'pause keeps target list'); assert.equal(armorStatus(file).enabled, false);
+    s = enableArmorTarget(other, file); assert.equal(s.enabled, true); s = disableArmorTarget(other, file); assert.equal(s.enabled, true); assert.deepEqual(s.active, [target]); s = disableArmorTarget(target, file); assert.equal(s.enabled, false); assert.deepEqual(s.targets, []);
+    assert.throws(() => disableArmorTarget('bad', file), /UUID/);
+    fs.writeFileSync(file, '{corrupt', 'utf8'); s = armorStatus(file); assert.equal(s.enabled, false); assert.deepEqual(s.active, []);
+    const status = run(process.execPath, [path.join(ROOT, 'bin', 'antigravity-toolbox.mjs'), 'armor', 'status', '--json']); assert.equal(status.status, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

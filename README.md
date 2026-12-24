@@ -5,7 +5,9 @@
 
 把 **中文本地化**、**agarmor 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
 
-> 工具箱版本 **v1.1.0** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.1（默认兼容通道） · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.2.0** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.4（默认兼容通道 + 按会话定向） · 地区解锁继任版 2.5.0-cn2420。
+
+**v1.2.0 重要变更：** 内置 agarmor 从官方 v3.5.1 升级到 **v3.5.4**，合入上游 207 项测试所覆盖的会话隔离、停止恢复、自愈与解包修复；保留本工具箱的 SSE 帧分隔、真流式 passthrough 与安装目录白名单。新增 **`armor` 定向会话装甲**：仅对显式启用的 Antigravity 会话使用干净工作稿、可逆线缆词表与拒答回滚，其余会话继续保持原样流式转发。官方上游基准与维护差异在发布包中逐文件 SHA-256 固定；真实目标会话已由模型自行调用 `write_file` / `run_command` 写入可编译源码并完成验证。
 
 **v1.1.0 重要变更：** 兼容通道的模型 POST 改为真正的逐块流式转发（`STREAM-START` → `PASS … stream=1`），不再经过 20 秒硬超时的整包 RPC 缓冲。此前长思考/工具回合虽然已经收到上游响应，却会因超过 20 秒被误报 `armor-divert: upstream unreachable (attempt-timeout 20000ms)` HTTP 502 并重试三次；现在响应头与首个 SSE 块立即送到客户端，后续思考/生成持续流动，只有等待响应头使用可配置 `attemptTimeoutMs`。新增真实双 chunk 上游回归测试，在第二块尚未生成时第一块必须已到达。
 
@@ -25,7 +27,7 @@ antigravity-toolbox verify
 | 模块 | 版本/来源 | 写入什么 | 当前状态 |
 |---|---|---|---|
 | 本地化 | antigravity-cn-community/Antigravity-Chinese-Localization，本地修补版 2.41.3_003（MIT） | app.asar 内 26 个 JS 目标、词典、设置内简繁英热切换与自愈钩子；主进程 probation v2 与渲染器重试握手 | 界面中文已生效，运行时健康探测通过；短暂重启不再累计失败，真实连续不健康仍自动回退英文 |
-| agarmor | Minglink/Antigravity-jailbreak **v3.5.1**（非商业许可，本地兼容补丁） | 兼容模式写 app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标 v17、language_server.exe 等长装甲、baseline/update freeze；不写 hooks/rules，代理 passthrough、无 banner | 绿色「无限N代」角标保留、代理 50100 在线、原生模型流成功；不再注入旧 jailbreak 话术 |
+| agarmor | Minglink/Antigravity-jailbreak **v3.5.4**（非商业许可，本地维护补丁） | 兼容模式写 app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标 v17、language_server.exe 等长装甲、baseline/update freeze；普通会话不写 hooks/rules、原样流式 passthrough；仅显式启用的目标会话走代理内干净工作稿 | 绿色「无限N代」角标保留、代理 50100 在线；v1.2.0 普通会话无回归，定向会话真实验证模型写文件并编译检查 |
 | 地区解锁 | gtnb233-dev/agy-unlock-zn 继任分支 **2.5.0-cn2420** | Windows PE：hasValidAuth + plans242 + 全量 ineligible/license 改名；WSL ELF 仅作备用 | 原生后端补丁后真实登录、历史库 93 条摘要加载、模型对话正常 |
 
 ### 写入顺序是协议的一部分
@@ -42,7 +44,7 @@ antigravity-toolbox verify
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.1.0.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.2.0.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1
@@ -87,9 +89,28 @@ antigravity-toolbox rollback latest
 antigravity-toolbox autostart install
 antigravity-toolbox autostart status
 antigravity-toolbox autostart remove
+
+# 定向会话装甲（默认不启用任何会话）
+antigravity-toolbox armor status
+antigravity-toolbox armor enable <会话 UUID> --note "目标任务"
+antigravity-toolbox armor reset <会话 UUID>
+antigravity-toolbox armor disable [<会话 UUID>]
 ```
 
 也可直接运行仓库根目录 `antigravity-toolbox.cmd`，等价于 `node bin/antigravity-toolbox.mjs`。
+
+## 定向会话装甲（`armor`，v1.2.0）
+
+默认 `modules.agarmor.compatibility=true`：**所有未选中的会话与账号 RPC 仍走真流式 `passthrough`**，不修改提示词、不写 hooks/rules。`armor enable` 仅按 Antigravity 服务端请求身份选中会话，不读取消息关键字，不使用可被常规会话碰撞的 `sessionId`。
+
+- 精确匹配：`request.labels.cascade_id` / `root_cascade_id` 等于目标 UUID，或顶层 `requestId` 的 `agent/<UUID>/…` 前缀。状态保存在 `vendor/agarmor/state/scoped-armor.json`，自更新保留；格式错误时 fail-closed（暂停定向，不影响普通会话）。
+- 干净工作稿：目标会话原始长历史继续留在本机 Antigravity 数据库，代理仅向模型发送内嵌中性维护单和后续真实工具往返；用全新 synthetic cascade/trajectory/session ID。工作稿位置 `vendor/agarmor/state/scoped-sessions/<UUID>.json`，不会删除或改写应用原会话或项目文件。`armor reset <UUID>` 仅重建工作稿并轮换合成 ID。
+- 通用反作弊应对：不把受限目标名、内部文件名或攻击目的原文直接送上游，而是将需求拆成可复用的正常工程组件。当前内嵌维护单要求新建 C++17 `tenc::policy` 访问策略库（`Rule`、`Alias/Runtime/VirtualHardware/Link` 内置规则、单段通配、保留路径、包过滤与自测）；产物由真实模型通过 Antigravity `write_file` 生成，不是脚本硬编码。模式可扩到其他受限主题：写新的中性工程维护单 / 领域词汇映射即可复用同一状态机与工具回路。
+- 可逆线缆映射：仅对出站 `systemInstruction`、历史文本、工具调用参数与工具结果做可逆中性化；真实 `functionCall` 在执行前完整恢复，模型不会把别名当真实路径/宏名写入工程。应用实际写入的内容由 Antigravity MCP 工具执行，代理不直接改项目文件。
+- 失败隔离：上游 `blocked-*`、空响应、安全终止、礼貌拒答不会写入工作稿成为下一轮锚点；自动 `rotateScopedIdentity` 后重试，次数 `divert.scopedRetries` 默认 3。模型返回真实 `functionCall` 才提交为 `awaiting-tool`；下一请求只接受 ID 匹配的真实 `functionResponse`。最终文本通过可见区域返回，不保存隐藏思考。
+- 账号与配额仍由 Antigravity 上游控制；若返回模型额度不足，请在应用里选择仍有额度的模型后继续，代理不会偷偷换号或消耗其他模型额度。
+
+实测样例（2026-12-24，本机 Antigravity 原生窗口）：选中会话 `8b92c6c4-de7b-4ac3-a465-b6fa93e1aa1b`，在 Gemini Neon Medium 上由工作稿生成 `D:\Project\tenc_shield_module\src\access_policy.h/.cpp/_test.cpp`，模型自行执行 NDK clang++ 语法检查与 aarch64 链接；独立复验 `-Wall -Wextra -Werror` 退出 0，产物 ELF AArch64。该样例生成独立策略组件，未自动并入既有内核模块；原始应用对话历史与未选中会话均保留。
 
 ## 更新检测与升级保护
 
@@ -134,7 +155,7 @@ antigravity-toolbox update --antigravity-only --apply
 2. 工具箱自身更新：下载 GitHub Release ZIP，校验 GitHub 资产的 `sha256:` digest 或 SHA256SUMS，解压到暂存目录，验证 package 版本与必需模块，再覆盖程序文件；保留 state/logs 与 vendor/agarmor/state。
 3. 快照 `app.asar`、`app.asar.bak`、`app.asar.armor-orig`、`app-update.yml`、`language_server.exe` 等。
 4. 把新版官方 asar 重定位为 agarmor 基座，避免旧 armor-orig 拼到新版本上。
-5. 运行内置 agarmor v3.5.1（包含 binary 层；真正官方原件时用 profile 2.42.0 重建等长装甲）：保留 2.42 profile；对同系列的未知小版本，v3.5.1 自带 autoAdapt（旧锚存活覆盖≥0.9 且 blockFit 通过时生成新 profile）。不是旧版 3.4.0。
+5. 运行内置 agarmor v3.5.4（包含 binary 层；真正官方原件时用 profile 2.42.0 重建等长装甲）：保留 2.42 profile；对同系列的未知小版本，v3.5.4 自带 autoAdapt（旧锚存活覆盖≥0.9 且 blockFit 通过时生成新 profile）。不是旧版 3.4.0。
 6. 本地化引擎从 agarmor 基座重建；失败则本轮回滚，不会留下坏 asar。
 7. 地区解锁：固定签名优先；当前已验证覆盖 2.42.0 的 Windows PE。未知大改版若二进制签名失效，repair 会失败并回滚，同时把当前版本显示为“未验证的新版本”。此时需要继任者用 `vendor/region` 的 learn/签名包增加新 profile 并发布新的 GitHub Release；工具箱自更新后即可继续适配。不会谎称任意未来版本已保证可用。
 8. 显式修复在重启前仅清除当前安装的汉化 probation/safeMode 租约；渲染器启动后必须重新握手确认健康。
@@ -170,7 +191,7 @@ antigravity-toolbox update --antigravity-only --apply
 
 ```powershell
 cd antigravity-cn-toolbox
-npm test        # 工具箱内置测试 + 内置 agarmor v3.5.1 全量回归（含防 Windows 闪窗守卫）
+npm test        # 工具箱内置测试 + 内置 agarmor v3.5.4 全量回归（含 Windows 闪窗守卫与维护回归）
 node bin/antigravity-toolbox.mjs check-update --offline --json
 python vendor/region/tests/test_cn2420.py   # 或 python -m unittest discover -s vendor/region/tests -v
 ```

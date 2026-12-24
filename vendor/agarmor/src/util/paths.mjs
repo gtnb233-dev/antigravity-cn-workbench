@@ -37,11 +37,12 @@ export const DEFAULTS = {
     normalizeFiction: false,
     attemptTimeoutMs: 90000,
     maxAttempts: 1,
-    // inject 车道的首包门卫：判到坏结果（过滤提示/无可见正文/开场拒答）就静默升档重发
-    probeGate: true,
+    // inject 车道默认纯流式直通（0ms 延迟、不憋思考、1x 额度）；需首包重试可手动设 probeGate: true
+    probeGate: false,
     probeRetry: 1,
-    // 长会话自动瘦身：超过阈值只保留首轮 + 最近 N 轮，避免历史累积拒答噪音与超额耗 token（0=关闭）
-    maxHistoryTurns: 24,
+    probeWaitMs: 15000,
+    // 长会话自动瘦身：默认关闭（0=保留完整上下文，避免长工程失忆/幻觉；需要时可手动设为如 24/40）
+    maxHistoryTurns: 0,
     // 可选模型定向重映射（如 { "gemini-": "gemini-4-neon" }）与首包失败升档模型
     modelMap: {},
     escalateModel: '',
@@ -76,9 +77,10 @@ export function mergeDeep(base, over) {
   return out
 }
 
-export function loadConfig() {
+export function loadConfig({ hostRoot = null } = {}) {
   const user = readJson(join(ROOT, 'agarmor.config.json'), {}) || {}
   const cfg = mergeDeep(DEFAULTS, user)
+  if (hostRoot) cfg.hostRootOverride = hostRoot
   // 端点绝不能是空的：配置写错就退回官方地址，宁可少改道也不要丢登录
   const d = cfg.divert || (cfg.divert = {})
   if (!d.upstream || !/^https?:\/\//.test(String(d.upstream))) d.upstream = DEFAULTS.divert.upstream

@@ -17,10 +17,10 @@ Antigravity CN Workbench（仓库目录名 antigravity-cn-toolbox）是独立整
 ## 2. agarmor / 无限N代反重力破甲
 
 - 来源：https://github.com/Minglink/Antigravity-jailbreak
-- 采用版本：v3.5.1（官方 Release [v3.5.1](https://github.com/Minglink/Antigravity-jailbreak/releases/tag/v3.5.1)，资产 `Antigravity-Armor-Break-v3.5.1.zip`，SHA-256 `1da0a92ec280263cb2c1a40449cc1241745f93bae6b7b24c7319a77076a09b2a`）
+- 采用版本：v3.5.4（官方 Release [v3.5.4](https://github.com/Minglink/Antigravity-jailbreak/releases/tag/v3.5.4)，资产 `Antigravity-Armor-Break-v3.5.4.zip`，2,569,920 B，SHA-256 `28cf112f3ffce31460cb7eefa86a03e9d4adbabc5bfa80c33395f1e2517c807a`）；v1.2.0 以 269 个官方文件 SHA-256 清单固定基线，前版 v3.5.1 来源与哈希保留在 git 历史及 CHANGELOG。
 - 许可证：项目自带非商业许可（见 vendor/agarmor/LICENSE，根 LICENSE 同文）；不用于销售、付费课程或付费服务。
 - 位置：vendor/agarmor/
-- 改动：agarmor.config.json 由工具箱写入 divert.port=50100、divert.proxy=http://127.0.0.1:7890、freeze.enabled=true；v1.0.9 起默认兼容通道写 divert.mode=passthrough、banner.enabled=false。`vendor/agarmor/src/layers/outbound.mjs` 的 `injectIntoFirstText` 修复 SSE 克隆帧缺少空行分隔（CRLF/LF），并在 `tests/banner.test.mjs` 增加两条回归。v1.1.0 在 `src/layers/divert.mjs` 为兼容 passthrough 的模型 POST 增加直接流式分支（`STREAM-START`/`PASS … stream=1`），不再使用整包缓冲的 20 秒 RPC 超时；回归见 `tests/passthrough-stream.test.mjs`。其余上游核心、资源、profiles 保持 v3.5.1 发布内容。兼容模式暂停调用上游 jailbreak 提示词注入，不删除上游源码或既有备份，旧模式可通过配置显式选择。
+- 改动：agarmor.config.json 由工具箱写入 divert.port=50100、divert.proxy=http://127.0.0.1:7890、freeze.enabled=true；v1.0.9 起默认兼容通道写 divert.mode=passthrough、banner.enabled=false。`vendor/agarmor/src/layers/outbound.mjs` 的 `injectIntoFirstText` 修复 SSE 克隆帧缺少空行分隔（CRLF/LF），并在 `tests/banner.test.mjs` 增加两条回归。v1.1.0 在 `src/layers/divert.mjs` 为兼容 passthrough 的模型 POST 增加直接流式分支（`STREAM-START`/`PASS … stream=1`），不再使用整包缓冲的 20 秒 RPC 超时；回归见 `tests/passthrough-stream.test.mjs`。v1.2.0 更新到上游 v3.5.4，保留以上维护补丁，并新增 `src/layers/scoped-armor.mjs`、`src/layers/scoped-rebuild.mjs`、`tests/scoped-armor.test.mjs` 与 `tests/passthrough-stream.test.mjs`（自有维护代码，遵循仓库非商业许可）：作用域匹配、schema 校验、干净工作稿状态机、可逆线缆词表、拒答回滚与回归测试。其余上游核心、资源、profiles 保持 v3.5.4 发布字节；唯一既有 config 按工具箱端口/代理/冻结/兼容字段定制。默认兼容模式暂停调用上游 jailbreak 提示词注入，不删除上游源码或既有备份；旧模式可通过配置显式选择。定向 `armor enable` 仅修改受控代理内发往模型的工作稿与工具响应编码，不更改上游软件、许可证或第三方服务条款。
 
 ## 3. agy-unlock-analog / 地区解锁继任分支
 

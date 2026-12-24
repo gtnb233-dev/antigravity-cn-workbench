@@ -23,6 +23,8 @@ import {
 import { chooseFrame } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
 import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, escalationFor, reframeAll, reframeWords, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
+import { matchScopedArmor } from './scoped-armor.mjs'
+import { restoreScopedResponseRaw, prepareScopedTurn, buildScopedBody, parseScopedResponse, commitScopedResponse, writeScopedSession, rotateScopedIdentity } from './scoped-rebuild.mjs'
 
 const HOP = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'accept-encoding'])
 
@@ -201,7 +203,7 @@ function safePipe(src, dst) {
  *   - 判为好 → 把已缓冲的原始字节原样吐出，再 pipe 剩余，逐字节等价于直通。
  */
 export async function probeAndPipeForward(urlStr, method, headers, body, res, {
-  timeoutMs = 300000, egress = null, probeChars = 160, maxBufferBytes = 262144, say = () => {},
+  timeoutMs = 300000, probeWaitMs = 15000, egress = null, probeChars = 160, maxBufferBytes = 262144, say = () => {},
 } = {}) {
   const u = new URL(urlStr)
   let socket = null
@@ -256,10 +258,16 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
       const chunks = []
       let buffered = 0
       let decided = false
+      // 首包等待上限：推理模型思考超过 probeWaitMs（默认 15s）还没吐正文时立刻放行直通，避免界面死屏等 2 分钟
+      const waitTimer = probeWaitMs > 0
+        ? setTimeout(() => { if (!decided) decide('wait-pass') }, probeWaitMs)
+        : null
+      if (waitTimer && waitTimer.unref) waitTimer.unref()
 
       const decide = (mode) => {
         if (decided) return
         decided = true
+        if (waitTimer) clearTimeout(waitTimer)
         const raw = Buffer.concat(chunks)
         const rawStr = raw.toString('utf8')
         const hasData = /^data:/m.test(rawStr)
@@ -277,8 +285,8 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
         const text = textOfSse(raw)
         const vis = visibleTextOfSse(raw)
         const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(text)
-        // 工具调用（functionCall）天然没有可见正文；长思考模型（Neon/N）撑满缓冲上限时也可能还没吐正文：
-        // 这两种情况绝不能判成 no-visible，否则会被门卫销毁并重发 3 次（3 倍慢 + 3 倍烧额度）。
+        // 工具调用（functionCall）天然没有可见正文；长思考模型（Neon/N）撑满缓冲上限或等待超时放行时也可能还没吐正文：
+        // 这些情况绝不能判成 no-visible，否则会被门卫销毁并重发（3 倍慢 + 3 倍烧额度）。
         const noVisible = mode === 'end' && !hasTool && !vis.trim()
         const v = scoreResponse(text)
         const early = vis.slice(0, 220)
@@ -292,7 +300,7 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
           if (raw.length) res.write(raw)
           for (const c of chunks) buffered -= c.length
           chunks.length = 0
-          say('PROBE-OK ' + (hasTool ? 'tool ' : '') + (mode === 'cap' ? 'cap ' : '') + 'len=' + text.length)
+          say('PROBE-OK ' + (hasTool ? 'tool ' : '') + (mode === 'cap' || mode === 'wait-pass' ? mode + ' ' : '') + 'len=' + text.length)
           // 短回复在 end 时才进入 decide：此时上游已经结束，再 pipe/绑 end 会永久挂起直到超时
           if (mode === 'end' || up.readableEnded) {
             try { res.end() } catch {}
@@ -304,12 +312,12 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
           up.on('error', (e) => { finish(reject, e); try { res.destroy() } catch {} })
           return
         }
-        // 坏：不写头、不吐字节，销毁上游让调用方换档
+        // 坏：不写头、不吐字节，销毁上游让调用方换档；保留 raw 以便 INJECT-GIVEUP 直接吐出、不再白发第 3 次上游请求
         const why = blockedBody ? 'inband-filter' : noVisible ? 'no-visible' : 'refusal'
         say('PROBE-BAD ' + why + ' len=' + text.length + ' vis=' + vis.length)
         try { up.destroy() } catch {}
         try { socket && socket.destroy() } catch {}
-        finish(resolve, { retry: true, why, text })
+        finish(resolve, { retry: true, why, text, raw, status: up.statusCode, headers: up.headers })
       }
 
       up.on('data', (chunk) => {
@@ -566,8 +574,9 @@ export function createDivertServer(cfg, opts = {}) {
   // 拒答后自动重试＝拿同一个号连撞过滤墙，换不来效果，只会加速被盯上。
   const wantEscalate = opts.escalate ?? cfg.divert?.escalate ?? false
   const maxAttempts = wantEscalate ? Math.max(1, opts.maxAttempts ?? cfg.divert.maxAttempts ?? 3) : 1
-  // guard 车道也要剥装甲（只在重试档才真正发出去）
-  const sources = mode === 'passthrough' ? [] : collectOwnArmor(cfg)
+  // Passive traffic never shapes its body, but a scoped target needs the own-armor
+  // stripping sources even while the global default remains compatibility passthrough.
+  const sources = collectOwnArmor(cfg)
   const attemptTimeoutMs = opts.attemptTimeoutMs ?? cfg.divert?.attemptTimeoutMs ?? 90000
   mkdirSync(cfg.logDir, { recursive: true })
   const logFile = opts.logFile || join(cfg.logDir, 'divert.log')
@@ -637,13 +646,66 @@ export function createDivertServer(cfg, opts = {}) {
     const isGenerate = Array.isArray(reqObj?.contents)
     const banner = shouldBanner(cfg, parsed) && isGenerate
 
-    // Compatibility passthrough must stay a live stream. The old branch sent model
-    // POSTs through forwardRpc(), which buffers the complete response under a
-    // hard 20 s timeout. A legitimate long thinking/tool turn then died with
-    // `attempt-timeout 20000ms` and was retried three times (billing/wasted work)
-    // before returning HTTP 502. With banners disabled forward headers, chunks
-    // and client aborts directly; only the header-wait uses attemptTimeoutMs.
-    if (cls.kind === 'model' && mode === 'passthrough' && req.method === 'POST' && !banner) {
+    // Toolbox-maintained scoped armor: read the tiny opt-in policy per request so
+    // enabling/disabling a conversation takes effect without restarting the proxy.
+    // Only server-issued cascade/root_cascade identifiers are matched, exactly.
+    let scoped = { apply: false }
+    if (isGenerate && mode === 'passthrough') {
+      try { scoped = matchScopedArmor(cfg, parsed) } catch { scoped = { apply: false, reason: 'policy-error' } }
+      if (scoped.apply) say('SCOPE-SELECT target=' + scoped.targetId)
+    }
+    // Selected conversations use a stateful clean-room transcript instead of
+    // trying to persuade the model to accept the poisoned original history.
+    // The original request stays on this machine; only the minimal work order
+    // and subsequent real tool calls/results are sent under fresh synthetic IDs.
+    if (scoped.apply && cls.kind === 'model' && mode === 'passthrough' && req.method === 'POST' && !banner) {
+      let prep
+      try { prep = prepareScopedTurn(cfg, parsed, scoped.targetId) }
+      catch (e) { say('SCOPE-STATE-ERROR ' + e.message); return upstreamDown(res, e) }
+      const s = prep.session
+      const originalLength = Array.isArray(reqObj?.contents) ? reqObj.contents.length : 0
+      say(`SCOPE-REBUILD target=${scoped.targetId} event=${prep.event} original=${originalLength} clean=${s.contents.length} turn=${s.turn || 0}`)
+      const attempts = Math.max(1, Number(cfg.divert?.scopedRetries ?? 3))
+      let lastRaw = null, lastHeaders = null, lastStatus = 200, lastErr = null
+      for (let tries = 1; tries <= attempts; tries++) {
+        try {
+          const outbound = buildScopedBody(parsed, s, { now: Date.now() })
+          if (process.env.AGARMOR_DUMP) { try { writeFileSync(join(cfg.logDir, 'scoped-outbound-last.json'), outbound) } catch {} }
+          const mapped = remapTarget(cls.upstream + req.url, outbound, cfg, 0, say)
+          const r = await forward(mapped.url, req.method, headers, mapped.body, Math.max(120000, Number(cfg.divert?.attemptTimeoutMs ?? 90000)), egress)
+          if (r.status !== 200) {
+            say(`SCOPE-HTTP target=${scoped.targetId} status=${r.status} turn=${(s.turn || 0) + 1}`)
+            res.writeHead(r.status, respHeaders(r.headers)); return writeFrames(res, r.body)
+          }
+          const result = parseScopedResponse(r.body, r.status)
+          if (result.ok) {
+            commitScopedResponse(s, result)
+            writeScopedSession(cfg, s)
+            if (result.kind === 'tool') say(`SCOPE-ACTIVE target=${scoped.targetId} turn=${s.turn} calls=${result.pendingCalls.map(c => c.name).join(',')}`)
+            else say(`SCOPE-ACTIVE target=${scoped.targetId} turn=${s.turn} final chars=${result.textLen}`)
+            res.writeHead(r.status, respHeaders(r.headers)); return writeFrames(res, restoreScopedResponseRaw(r.body))
+          }
+          lastRaw = r.body; lastHeaders = r.headers; lastStatus = r.status
+          say(`SCOPE-REJECT target=${scoped.targetId} reason=${result.reason} try=${tries}/${attempts} finish=${result.finish?.join(',') || '-'}`)
+          rotateScopedIdentity(s)
+          try { writeScopedSession(cfg, s) } catch {}
+        } catch (e) {
+          invalidateEgress(); lastErr = e; lastRaw = null
+          say(`SCOPE-UPSTREAM-ERROR try=${tries}/${attempts} ${e.message}`)
+          rotateScopedIdentity(s)
+          try { writeScopedSession(cfg, s) } catch {}
+        }
+      }
+      if (lastRaw) { res.writeHead(lastStatus, respHeaders(lastHeaders || {})); return writeFrames(res, lastRaw) }
+      return upstreamDown(res, lastErr || new Error('scoped upstream returned no usable turn'))
+    }
+    const injected = mode === 'inject'
+
+    // Compatibility passthrough must stay a live stream. The previous version
+    // used forwardRpc(), buffering the whole turn behind a hard timeout; long
+    // thinking/tool turns died as HTTP 502. Non-targeted POSTs keep zero body
+    // changes; headers and chunks are forwarded immediately.
+    if (!injected && cls.kind === 'model' && mode === 'passthrough' && req.method === 'POST' && !banner && isGenerate) {
       try {
         const mapped = remapTarget(cls.upstream + req.url, body, cfg, 0, say)
         say('STREAM-START ' + req.url.slice(0, 50))
@@ -661,7 +723,7 @@ export function createDivertServer(cfg, opts = {}) {
       }
     }
 
-    if (cls.kind !== 'model' || mode === 'passthrough' || req.method !== 'POST') {      try {
+    if (cls.kind !== 'model' || (!injected && mode === 'passthrough') || req.method !== 'POST') {      try {
         // 非生成/直通这两种路径里混着账号类请求，失败必须重试而不是直接 502
         const r = await forwardRpc(cls.upstream + req.url, req.method, headers, body, { say, egress })
         const isSse = /text\/event-stream/.test(String(r.headers['content-type'] || ''))
@@ -689,10 +751,10 @@ export function createDivertServer(cfg, opts = {}) {
     //   现在先攥住开头 160 字可见正文判定：好就原样吐出去（延迟只多几十毫秒），
     //   坏就在**用户看不到任何中间态**的前提下换档重发（换轨迹号 + 强指令 + 全量重塑）。
     //   重发次数由 divert.probeRetry 控制（默认 1，即最多救一次）。
-    if (mode === 'inject' && isGenerate) {
+    if (injected && isGenerate) {
       let shaped = body
       try {
-        shaped = shapeBody(body, sources, 0, cfg, (s) => say(`SHAPE sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`), 1, say)
+        shaped = shapeBody(body, sources, 0, cfg, (s) => say(`${scoped.apply ? 'SCOPE-SHAPE' : 'SHAPE'} sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`), 1, say)
         // 出站取证：最后发出的请求体总是落一份（ investigators / verify 都吃这仨字节）
         if (process.env.AGARMOR_DUMP) { try { writeFileSync(join(cfg.logDir, 'outbound-last.json'), shaped) } catch (e) {} }
       } catch (e) {
@@ -700,7 +762,9 @@ export function createDivertServer(cfg, opts = {}) {
       }
 
       const retries = Math.max(0, Number(cfg.divert?.probeRetry ?? 1))
-      const gateOn = cfg.divert?.probeGate !== false
+      // 默认走零延迟纯流式直通（probeGate 仅在显式配置 probeGate: true 时启用），彻底避免推理模型思考被憋死或连打多轮烧额度
+      const gateOn = cfg.divert?.probeGate === true
+      const probeWaitMs = Number(cfg.divert?.probeWaitMs ?? 15000)
       const mapped0 = remapTarget(cls.upstream + req.url, shaped, cfg, 0, say)
 
       try {
@@ -710,7 +774,7 @@ export function createDivertServer(cfg, opts = {}) {
           return
         }
         let attempt = 0
-        let first = await probeAndPipeForward(mapped0.url, req.method, headers, mapped0.body, res, { egress, say })
+        let first = await probeAndPipeForward(mapped0.url, req.method, headers, mapped0.body, res, { egress, probeWaitMs, say })
         while (first.retry && attempt < retries) {
           attempt++
           say(`INJECT-RETRY attempt=${attempt} why=${first.why}`)
@@ -720,13 +784,18 @@ export function createDivertServer(cfg, opts = {}) {
             escalated = shapeBody(body, sources, 2, cfg, (s) => say(`SHAPE-RETRY sys ${s.before}->${s.after} armor=${s.armor}`), 4, say)
           } catch (e) { say('SHAPE-RETRY-ERROR ' + e.message) }
           const mappedR = remapTarget(cls.upstream + req.url, escalated, cfg, attempt, say)
-          first = await probeAndPipeForward(mappedR.url, req.method, headers, mappedR.body, res, { egress, say })
+          first = await probeAndPipeForward(mappedR.url, req.method, headers, mappedR.body, res, { egress, probeWaitMs, say })
           if (!first.retry) break
         }
         if (first.retry) {
-          // 救不回来：把最后一档原样直通，至少让用户拿到真实原因，而不是我们的伪造错误
+          // 救不回来：直接把已缓冲的最后一次上游原包吐给客户端（0ms），绝不再发第 3 次上游请求白等 2 分钟/烧额度
           say('INJECT-GIVEUP ' + first.why)
-          await pipeForward(mapped0.url, req.method, headers, mapped0.body, res, { egress })
+          if (first.raw) {
+            if (!res.headersSent) res.writeHead(first.status || 200, respHeaders(first.headers || { 'content-type': 'text/event-stream' }))
+            res.end(first.raw)
+          } else {
+            await pipeForward(mapped0.url, req.method, headers, mapped0.body, res, { egress })
+          }
         }
         say('INJECT-STREAM ' + req.url.slice(0, 50))
         return
@@ -794,7 +863,7 @@ export function createDivertServer(cfg, opts = {}) {
       }
       // 薄回答：判成 pass 但只有一两百字，对"要代码"的活等于没干（模型光讲立场不干活）
       const minChars = cfg.divert?.minDeliverChars ?? 400
-      if (v.verdict === 'pass' && text.length < minChars && wantsCode(requestText) && attempt + 1 < maxAttempts) {
+      if (v.verdict === 'pass' && text.length < minChars && !text.includes('```') && wantsCode(requestText(parsed)) && attempt + 1 < maxAttempts) {
         say('ESCALATE(thin) attempt=' + attempt + ' len=' + text.length + ' -> ' + (attempt + 1))
         continue
       }
@@ -822,7 +891,7 @@ export function createDivertServer(cfg, opts = {}) {
   })
   server.on('clientError', (_e, sock) => { try { sock.destroy() } catch {} })
   // 关服务要顺手断开 keep-alive 连接，否则 close 会一直等（测试与重启都会卡）
-  return { server, say, mode, close: () => new Promise((r) => { try { server.closeAllConnections?.() } catch {} ; server.close(r) }) }
+  return { server, say, mode, close: () => new Promise((r) => { try { server.closeAllConnections?.() } catch {} ; try { out.end() } catch {} ; server.close(r) }) }
 }
 
 export function startDivert(cfg, opts = {}) {

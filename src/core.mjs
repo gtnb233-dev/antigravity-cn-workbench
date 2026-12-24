@@ -111,7 +111,7 @@ export function parseArgs(argv) {
   const out = { _: [], flags: {}, opts: {} }; const aliases = { '-h': 'help', '-v': 'version', '-y': 'yes', '-q': 'quiet', '-j': 'json' };
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i]; if (aliases[a]) a = '--' + aliases[a];
-    if (a.startsWith('--')) { const eq = a.indexOf('='); if (eq > 0) { out.opts[a.slice(2, eq)] = a.slice(eq + 1); } else { const k = a.slice(2); if (i + 1 < argv.length && !argv[i + 1].startsWith('-') && ['app','repo','tag','snapshot','installer','version','out','from','parent-pid','timeout-ms','reason','to','label','locale','profile','target'].includes(k)) out.opts[k] = argv[++i]; else out.flags[k] = true; } }
+    if (a.startsWith('--')) { const eq = a.indexOf('='); if (eq > 0) { out.opts[a.slice(2, eq)] = a.slice(eq + 1); } else { const k = a.slice(2); if (i + 1 < argv.length && !argv[i + 1].startsWith('-') && ['app','repo','tag','snapshot','installer','version','out','from','parent-pid','timeout-ms','reason','to','label','locale','profile','target','note'].includes(k)) out.opts[k] = argv[++i]; else out.flags[k] = true; } }
     else out._.push(a);
   }
   return out;
