@@ -10,6 +10,7 @@ import { parseYml, localizationStatus, resetLocalizationProbation, agarmorCompat
 import { checkAntigravityUpdate } from '../src/updates.mjs';
 import { stageToolboxUpdate, applyStagedToolbox } from '../src/selfupdate.mjs';
 import { armorStatus, enableArmorTarget, disableArmorTarget } from '../src/armor.mjs';
+import { ensureRegionBeforeLaunch } from '../src/repair.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agy-toolbox-test-'));
 
@@ -42,6 +43,21 @@ test('minimal ASAR reader finds markers without unpacking', () => {
 });
 
 test('sha256 matches known NIST vector', () => { assert.equal(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'); });
+
+test('launch guard repairs an official replacement only when host is stopped and fails closed', () => {
+  const events = []; const results = [{ ok: false, stdout: 'unpatched' }, { ok: true, stdout: 'patched' }]; let i = 0;
+  const repaired = ensureRegionBeforeLaunch({ inspect: () => results[i++], running: () => false, install: (opts) => { events.push(opts); return { status: 0, stdout: 'patched' }; }, log: () => {} });
+  assert.equal(repaired.ok, true); assert.equal(repaired.action, 'repaired'); assert.deepEqual(events, [{ ifNeeded: true }]); assert.equal(i, 2);
+  let installed = false;
+  const deferred = ensureRegionBeforeLaunch({ inspect: () => ({ ok: false }), running: () => true, install: () => { installed = true; return { status: 0 }; }, log: () => {} });
+  assert.equal(deferred.ok, true); assert.equal(deferred.action, 'deferred'); assert.equal(deferred.deferred, true); assert.equal(installed, false, 'must not rewrite an executable in use');
+  const ready = ensureRegionBeforeLaunch({ inspect: () => ({ ok: true }), running: () => false, install: () => { throw new Error('must not reinstall healthy patch'); }, log: () => {} });
+  assert.equal(ready.action, 'ready');
+  const failed = ensureRegionBeforeLaunch({ inspect: () => ({ ok: false }), running: () => false, install: () => ({ status: 1, stderr: 'signature not found' }), log: () => {} });
+  assert.equal(failed.ok, false); assert.match(failed.error, /signature not found/);
+  const stale = ensureRegionBeforeLaunch({ inspect: () => ({ ok: false, stdout: 'still unpatched' }), running: () => false, install: () => ({ status: 0 }), log: () => {} });
+  assert.equal(stale.ok, false); assert.match(stale.error, /did not produce/);
+});
 
 test('official electron-updater YAML parser handles minimal and full manifests', () => {
   const minimal = parseYml('version: 2.42.0\n'); assert.equal(minimal.version, '2.42.0');

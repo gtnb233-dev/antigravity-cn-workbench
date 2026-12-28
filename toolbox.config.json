@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "supportedHost": {
     "min": "2.42.0",
-    "maxTested": "2.42.0"
+    "maxTested": "2.43.1"
   },
   "modules": {
     "localization": {
@@ -26,7 +26,8 @@
       "upstream": "gtnb233-dev/agy-unlock-zn",
       "bundledVersion": "2.5.0-cn2420",
       "profiles": [
-        "2.42.0"
+        "2.42.0",
+        "2.43.1"
       ]
     }
   },

@@ -3,9 +3,11 @@
 [![release](https://img.shields.io/github/v/release/gtnb233-dev/antigravity-cn-workbench)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
 
-把 **中文本地化**、**agarmor 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.42.0** 原生 Windows 后端。
+把 **中文本地化**、**agarmor 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.43.1** 原生 Windows 后端（2.42.0 仍保留兼容）。
 
-> 工具箱版本 **v1.2.0** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.4（默认兼容通道 + 按会话定向） · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.2.1** · 内置本地化引擎 2.41.3_003 · agarmor v3.5.4（默认兼容通道 + 按会话定向） · 地区解锁继任版 2.5.0-cn2420。
+
+**v1.2.1 重要变更：** `launch` 启动前复查地区解锁补丁。官方自动更新会替换 `language_server.exe` 并移除补丁；现在已停止的主机若检测到未解锁，会先重新应用并复核，再启动应用。应用仍在运行时不会冒险改写被占用的可执行文件。主机支持范围更新为 Antigravity **2.43.1**；在合格美国出口与该账号有效付费方案下，Holl 账号已由地区解锁工具识别 `g1-pro-tier`，并完成真实模型回复 `OK`。地区限制仍需合格出口与账号授权，客户端补丁不创造服务端许可证。
 
 **v1.2.0 重要变更：** 内置 agarmor 从官方 v3.5.1 升级到 **v3.5.4**，合入上游 207 项测试所覆盖的会话隔离、停止恢复、自愈与解包修复；保留本工具箱的 SSE 帧分隔、真流式 passthrough 与安装目录白名单。新增 **`armor` 定向会话装甲**：仅对显式启用的 Antigravity 会话使用干净工作稿、可逆线缆词表与拒答回滚，其余会话继续保持原样流式转发。官方上游基准与维护差异在发布包中逐文件 SHA-256 固定；真实目标会话已由模型自行调用 `write_file` / `run_command` 写入可编译源码并完成验证。
 
@@ -42,9 +44,9 @@ antigravity-toolbox verify
 
 ## 安装
 
-系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0、FlClash 混合端口 7890 与 agarmor 出站配置可用。
+系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0–2.43.1、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.2.0.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.2.1.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1

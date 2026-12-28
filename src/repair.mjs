@@ -105,6 +105,31 @@ export function launchAntigravity() {
   const child = spawn(antigravityExe(), [], { cwd: appRoot(), detached: true, stdio: 'ignore', env }); child.unref(); return child.pid;
 }
 
+// A host auto-update replaces language_server.exe and silently removes the region
+// patches. Check again at the last safe moment: before launching a stopped host.
+export function ensureRegionBeforeLaunch({ inspect = regionStatus, install = regionInstall, running = processRunning, log = appendLog } = {}) {
+  const before = inspect();
+  if (before.ok) return { ok: true, action: 'ready', hostVersion: readHostVersion() };
+  if (running()) {
+    log('launch region guard deferred', { reason: 'Antigravity is running; the executable cannot be patched safely' });
+    return { ok: true, action: 'deferred', deferred: true, hostVersion: readHostVersion() };
+  }
+  const applied = install({ ifNeeded: true });
+  if (applied.status !== 0) {
+    const error = 'Region unlock failed: ' + String((applied.stdout || '') + (applied.stderr || '')).trim().slice(-800);
+    log('launch region guard failed', { error, exitCode: applied.status });
+    return { ok: false, action: 'repair', error, exitCode: applied.status };
+  }
+  const after = inspect();
+  if (!after.ok) {
+    const error = 'Region unlock did not produce a patched executable';
+    log('launch region guard failed', { error, status: after.stdout || '' });
+    return { ok: false, action: 'repair', error };
+  }
+  log('launch region guard repaired', { hostVersion: readHostVersion() });
+  return { ok: true, action: 'repaired', hostVersion: readHostVersion() };
+}
+
 export { processRunning, stopAntigravity };
 function moduleChecksPass(c) { return Boolean(c.nativeBackend && c.originalStore && c.localized && c.payloadBuiltIntoCurrentRoot && c.locale && c.localizationRuntime && c.agarmorEndpoint && c.agarmorBadge && c.agarmorBothLabels && c.agarmorArmor && c.agarmorHooks && c.regionBase && c.regionPlans && c.regionUnlocked && c.divert); }
 function summarizeChecks(c) { return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'boolean' ? v : Boolean(v)])); }

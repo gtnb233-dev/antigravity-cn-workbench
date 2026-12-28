@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.1 — 2026-12-28
+
+### 启动前恢复被官方更新移除的地区解锁补丁
+- 根因：Antigravity 官方更新替换 `language_server.exe`，此前的地区解锁字节被移除；即使 FlClash 已切到美国，旧客户端仍可能把账号留在地区不合格页面。之前只靠手动启动时不会经过工具复查，因此工具状态曾为 `unpatched`。
+- 修复：新增 `ensureRegionBeforeLaunch()`，`antigravity-toolbox launch` 在启动已停止的主机前读取地区补丁状态；若 `auth / license-rename / rename` 任一缺失，则调用随附地区工具 `unlock manager --if-needed`，再次读取验证后才启动。工具失败或补丁未生效时退出 1，不报告已启动。
+- 并发边界：Antigravity 正在运行时不会尝试改写被占用的可执行文件，而是记录 `launch region guard deferred`。应用重启后的下一次受控启动即可安全应用补丁。
+- 主机支持：`supportedHost.maxTested` 更新到 **2.43.1**，地区 profile 同时保留 `2.42.0` 和 `2.43.1`。
+- 真实验收：在 Windows 原生后端用地区解锁工具修复当前 2.43.1 官方二进制，FlClash 实际出口为美国洛杉矶；服务端返回 `Plans ... 1 listed`、`chosen g1-pro-tier`、`has_auth_token=true`、`auth-login outcome=success`。Holl 账号向 Gemini Neon 发送仅回复 `OK` 的测试提示，实际返回 `OK`。
+- 边界：需要实际合格的网络出口和已经生效的账号方案。客户端解锁不会伪造或创造服务端许可证；没有有效订阅的账号仍会收到 Google 的 `#3501` 拒绝。
+- 回归：新增启动前地区补丁守卫的 5 种状态断言：已健康不重装、缺失且主机停止时重装并复核、运行中延后、安装器失败、安装后仍未解锁。
+
 ## v1.2.0 — 2026-12-24
 
 ### 内置 agarmor 升级到 v3.5.4，新增按会话定向干净工作稿装甲

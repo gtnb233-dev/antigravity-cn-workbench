@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ROOT, readConfig, parseArgs, readHostVersion, appendLog } from '../src/core.mjs';
 import { combinedStatus, allGreen, ensureDivert } from '../src/modules.mjs';
 import { checkAllUpdates, checkToolboxUpdate } from '../src/updates.mjs';
-import { repairAll, repairIfNeeded, createSnapshot, listSnapshots, restoreSnapshot, launchAntigravity, waitForUpdateToFinish, ensureNativeMode, ensureNativeGuard } from '../src/repair.mjs';
+import { repairAll, repairIfNeeded, createSnapshot, listSnapshots, restoreSnapshot, launchAntigravity, waitForUpdateToFinish, ensureNativeMode, ensureNativeGuard, ensureRegionBeforeLaunch } from '../src/repair.mjs';
 import { runSelfUpdate, stageToolboxUpdate, applyStagedToolbox } from '../src/selfupdate.mjs';
 import { upgradeAntigravity } from '../src/upgrade.mjs';
 import { armorStatus, enableArmorTarget, disableArmorTarget, resetArmorTarget } from '../src/armor.mjs';
@@ -53,7 +53,12 @@ async function main() {
     const r = flags['if-needed'] || opts['if-needed'] ? await repairIfNeeded({ quiet: Boolean(flags.quiet), relaunch: Boolean(flags.relaunch) }) : await repairAll({ reason: flags['after-update'] ? 'after-update-hook' : (opts.reason || 'manual-repair'), force: Boolean(flags.force), relaunch: Boolean(flags.relaunch), rollback: !flags['no-rollback'] });
     if (flags.json) console.log(JSON.stringify(r, null, 2)); else if (!flags.quiet) console.log(r.ok ? (r.noop ? '[OK] 已健康，无需修复（' + r.hostVersion + '）' : r.deferred ? '[WAIT] ' + r.reason : '[OK] 修复完成（' + r.hostVersion + '）') : '[FAIL] ' + r.error); return r.ok ? 0 : 1;
   }
-  if (cmd === 'launch') { const n = ensureNativeMode(); const pid = launchAntigravity(); console.log('已启动 Antigravity（native=' + n.native + ', pid=' + pid + '）'); return 0; }
+  if (cmd === 'launch') {
+    const n = ensureNativeMode(); const region = ensureRegionBeforeLaunch();
+    if (!region.ok) { console.error('[FAIL] ' + region.error); return 1; }
+    const pid = launchAntigravity(); const note = region.action === 'repaired' ? '，已自动恢复地区解锁补丁' : (region.action === 'deferred' ? '，当前进程运行中，地区补丁待下次启动前应用' : '');
+    console.log('已启动 Antigravity（native=' + n.native + ', pid=' + pid + note + '）'); return 0;
+  }
   if (cmd === 'armor') {
     const action = sub || 'status'; const id = args._[2] || opts.id || null;
     try {
