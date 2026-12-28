@@ -149,11 +149,16 @@ export function runLocalizationInstall({ noKill = true } = {}) {
 
 export function restoreLocalization() { const r = run(process.execPath, [localizationEngine(), '--huifu', '--install-dir', appRoot(), '--no-kill'], { timeout: 120000, env: proxyEnv(), cwd: localizationDir() }); return r; }
 
+export function isRegionBasePatched(stdout) {
+  const text = String(stdout || '');
+  return /\bpatched\b/i.test(text) && !/\b(?:unpatched|partial|unknown|not-found|ambiguous)\b/i.test(text);
+}
+
 export function regionStatus() {
   const exe = regionExe(), target = hostBinary();
   if (!exists(exe)) return { ok: false, error: 'region patcher executable missing', exe };
   const base = run(exe, ['status', '--path', target], { timeout: 60000 });
-  const patched = /patched/.test(base.stdout) && !/partial|unknown|not-found/.test(base.stdout);
+  const patched = isRegionBasePatched(base.stdout);
   const plans = run(exe, ['plans', '--check', '--path', target], { timeout: 60000 });
   const plansPatched = plans.status === 0 && /(?:already|уже)/i.test(plans.stdout);
   return { ok: base.status === 0 && patched && plansPatched, basePatched: patched, plansPatched, baseExit: base.status, plansExit: plans.status, stdout: base.stdout.trim().slice(-1000), plansStdout: plans.stdout.trim().slice(-300) };
@@ -186,13 +191,16 @@ export function parseYml(text) {
 export async function combinedStatus() {
   const cfg = readConfig(); const version = readHostVersion(); const a = agarmorStatus(); const l = await localizationStatus(cfg); const r = regionStatus(); const n = nativeModeStatus();
   const layers = a.data?.layers || {};
-  const ideBadge = Boolean(l.hasPayload && layers.ide?.local && layers.ide?.badged);
+  const ideEndpointOk = Boolean(layers.ide?.local && !layers.ide?.portDrift);
+  const ideBadge = Boolean(l.hasPayload && ideEndpointOk && layers.ide?.badged);
   const armorCfg = readJson(path.join(agarmorDir(), 'agarmor.config.json'), {});
   const compatibility = agarmorCompatibility(cfg, armorCfg, layers);
-  // In compatibility mode health means the opposite of legacy: zero injected
+  const oursCount = Array.isArray(layers.hooks?.ours) ? layers.hooks.ours.length : Number(layers.hooks?.ours || 0);
+  // In compatibility mode health means the opposite of full mode: zero injected
   // hooks, no armor-authored AGENTS.md, and a passthrough proxy with no banner.
-  const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified : Boolean(layers.hooks && layers.hooks.exists && layers.hooks.ours >= 5 && (layers.hooks.drift || 0) === 0 && (layers.hooks.dead || 0) === 0);
-  // v3.5.4 reports binary residual count; older profiles reported positive coverage.
+  // In full mode, require active hooks without drift/dead plus inject+banner verified.
+  const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified : Boolean(layers.hooks && layers.hooks.exists && oursCount >= 5 && (layers.hooks.drift || 0) === 0 && (layers.hooks.dead || 0) === 0 && compatibility.verified);
+  // v3.5.4+ reports binary residual count; older profiles reported positive coverage.
   const armorOk = Boolean(layers.binary?.armored && (layers.binary?.residual === 0 || layers.binary?.coverage >= 0.9));
   const frozen = Boolean(layers.update?.frozen);
   const fl = await tcpOpen(7890), ag = await tcpOpen(cfg.modules.agarmor.port || 50100);
@@ -202,7 +210,7 @@ export async function combinedStatus() {
     host: { root: appRoot(), version, supported, native: n.native, originalStore: n.originalStoreExists, originalSummaries: n.originalSummariesExists, originalBackup: n.originalBackupExists },
     modules: { localization: l, agarmor: { layers, raw: a.data, exitCode: a.exitCode, compatibility }, region: r },
     services: { flclash7890: fl, agarmor50100: ag },
-    checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, localized: l.hasPayload, payloadBuiltIntoCurrentRoot: l.prefRootOk, locale: l.localeOk, localizationRuntime: Boolean(l.runtime?.active), agarmorEndpoint: Boolean(layers.ide?.local), agarmorBadge: Boolean(layers.ide?.badged), agarmorBothLabels: ideBadge, agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
+    checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, localized: l.hasPayload, payloadBuiltIntoCurrentRoot: l.prefRootOk, locale: l.localeOk, localizationRuntime: Boolean(l.runtime?.active), agarmorEndpoint: ideEndpointOk, agarmorBadge: Boolean(layers.ide?.badged), agarmorBothLabels: ideBadge, agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
   };
 }
 export function agarmorCompatibility(cfg, armorCfg = {}, layers = {}) {

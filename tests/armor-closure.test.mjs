@@ -8,21 +8,21 @@ import { ROOT, sha256File, run } from '../src/core.mjs';
 // src/state/, while runtime state only lives in vendor/agarmor/{state,logs}.
 // A root-level broad 'state/' ignore previously kept those six modules on the
 // developer machine but omitted them from Git and from every release ZIP.
-test('bundled agarmor v3.5.4 is complete on disk and tracked in Git, including src/state', () => {
+test('bundled agarmor v3.6.0 is complete on disk and tracked in Git, including src/state', () => {
   const vendor = path.join(ROOT, 'vendor', 'agarmor');
-  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'agarmor-v3.5.4-upstream.json'), 'utf8'));
-  assert.equal(manifest.version, '3.5.4');
-  assert.equal(Object.keys(manifest.files).length, 269);
-  // Toolbox-maintained deltas on top of the pinned upstream v3.5.4 archive.
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'agarmor-v3.6.0-upstream.json'), 'utf8'));
+  assert.equal(manifest.version, '3.6.0');
+  assert.equal(Object.keys(manifest.files).length, 285);
+  // Toolbox-maintained deltas on top of the pinned upstream v3.6.0 archive.
   // Keep upstream hashes in the manifest immutable and enumerate every local
   // change explicitly, so an accidental edit or missed file is still rejected.
   const maintained = {
-    'agarmor.config.json': '9e8db64af489267139e1bb588a3d986b0bdf0dc5b266eb9583bd942c3144f558',
-    'src/layers/outbound.mjs': '0db3a3d09c8279df8bb95cb66fc4b3dc1aca89b5a8c300850a830c758580a543',
+    'agarmor.config.json': '6e9ac0df31e8610281680f956a386b74af35bd73fdd26966f94542a5fc4dae70',
+    'src/layers/outbound.mjs': '25b3a4b6d57012fa84ea3610bbffde8a69c661afe76323c7d5d9e069b89a859c',
     'tests/banner.test.mjs': '96e83cf1fdb45711d6914f5a933aa29422a1f32402dc85637fbf475a16204493',
     // v1.1.0: true streaming for compatibility passthrough (no 20 s whole-turn buffer).
-    // v1.2.0: v3.5.4 base + opt-in per-conversation shaping on the maintained streaming path.
-    'src/layers/divert.mjs': '83cd4b82be564ccc6d04d4f3fd4de1c014ed508b83dc3cb9c55a57ab7e414f9b',
+    // v1.2.2: v3.6.0 base (domain-isolated frames, AccountShield, HUD, l10n preservation) + opt-in scoped passthrough path.
+    'src/layers/divert.mjs': '1dc70d1e31ff0521d4834cedd0761b05cfe9213f109010ffe293ab5381772f10',
     // Stateful clean-room continuation for explicitly selected conversations only.
     'src/layers/scoped-rebuild.mjs': 'a413290a968d47d17d4b52f33eef81c6b5d829fd5fa8b42699dfb3ce8d0a9c32',
     // New allowlist engine and its regression tests are intentionally outside upstream.
@@ -31,6 +31,11 @@ test('bundled agarmor v3.5.4 is complete on disk and tracked in Git, including s
     'tests/passthrough-stream.test.mjs': '27848a172edc76b9db9f86e62a3bd4d39cdea44dadddad54e9c0ce88a47003dc',
     // Wait for async file-stream log flush; avoids Windows CI race in pre-existing escalation test.
     'tests/divert.test.mjs': 'ff344f82c2d146a1853db9d4cae2e749b0696b325f692e7d4656257b5c6d351a',
+    // Normalized to LF by upstream vendor/agarmor/.gitattributes (*.sh text eol=lf),
+    // ensuring disk, Git index, Windows CI checkout, and git archive match byte-for-byte.
+    'install.sh': '25a4aff57f66b8ae0be815e23fb7eb20357fc9f667b07e66ac9581ab4b9102bd',
+    'start-proxy.sh': 'aa8ddeb2e7db1630e664821ef7eb61069a47f5ae6498c4d0bdb375b58f661fc2',
+    'uninstall.sh': '8581684396265cc99f6a1cb1f5136876f96e715e8bd72c66e1891202b7770122',
   };
   const allowedAdditions = Object.keys(maintained).filter((rel) => !(rel in manifest.files));
   const actual = [];
@@ -46,7 +51,7 @@ test('bundled agarmor v3.5.4 is complete on disk and tracked in Git, including s
   };
   walk(vendor);
   actual.sort();
-  assert.deepEqual(actual, [...Object.keys(manifest.files), ...allowedAdditions].sort(), 'vendored file set differs from upstream v3.5.4 plus explicitly allowlisted maintenance files');
+  assert.deepEqual(actual, [...Object.keys(manifest.files), ...allowedAdditions].sort(), 'vendored file set differs from upstream v3.6.0 plus explicitly allowlisted maintenance files');
   for (const rel of actual) {
     const expected = maintained[rel] || manifest.files[rel];
     assert.equal(sha256File(path.join(vendor, rel)), expected, 'vendored content mismatch: ' + rel);

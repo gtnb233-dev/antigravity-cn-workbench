@@ -15,11 +15,11 @@
     "agarmor": {
       "enabled": true,
       "upstream": "Minglink/Antigravity-jailbreak",
-      "bundledVersion": "3.5.4",
+      "bundledVersion": "3.6.0",
       "port": 50100,
       "proxy": "http://127.0.0.1:7890",
-      "compatibility": true,
-      "compatibilityReason": "Upstream response safety filters reject ARMD prompt injection; passthrough keeps model access without modifying prompts or responses."
+      "compatibility": false,
+      "compatibilityReason": "Full agarmor v3.6.0 mode (inject + ARMD rules/hooks + banner + l10n preservation) is enabled by default; set compatibility=true to switch back to passive passthrough."
     },
     "region": {
       "enabled": true,

@@ -6,7 +6,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { cmpVersion, normalizeVersion, readAsarBytes, asarHas, sha256, sha256File, parseArgs, readConfig, ROOT, run } from '../src/core.mjs';
-import { parseYml, localizationStatus, resetLocalizationProbation, agarmorCompatibility } from '../src/modules.mjs';
+import { parseYml, localizationStatus, resetLocalizationProbation, agarmorCompatibility, isRegionBasePatched } from '../src/modules.mjs';
 import { checkAntigravityUpdate } from '../src/updates.mjs';
 import { stageToolboxUpdate, applyStagedToolbox } from '../src/selfupdate.mjs';
 import { armorStatus, enableArmorTarget, disableArmorTarget } from '../src/armor.mjs';
@@ -17,9 +17,9 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agy-toolbox-test-'));
 test('repository metadata and config are valid', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')); const cfg = readConfig();
   assert.equal(pkg.name, 'antigravity-cn-toolbox'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(cfg.modules.agarmor.bundledVersion, '3.5.4'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); const locPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'localization', 'package.json'), 'utf8')); assert.equal(locPkg.version, '2.41.3_003'); assert.equal(cfg.modules.localization.bundledVersion, locPkg.version); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
+  assert.equal(cfg.modules.agarmor.bundledVersion, '3.6.0'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); const locPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'localization', 'package.json'), 'utf8')); assert.equal(locPkg.version, '2.41.3_003'); assert.equal(cfg.modules.localization.bundledVersion, locPkg.version); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
   const armorPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'package.json'), 'utf8')); assert.equal(armorPkg.name, 'agarmor'); assert.equal(armorPkg.version, cfg.modules.agarmor.bundledVersion);
-  const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true); assert.equal(cfg.modules.agarmor.compatibility, true, 'v1.0.9 defaults to passive compatibility, not prompt injection'); assert.equal(armorCfg.divert.mode, 'passthrough'); assert.equal(armorCfg.banner.enabled, false);
+  const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true); assert.equal(cfg.modules.agarmor.compatibility, false, 'v1.2.2 defaults to full agarmor v3.6.0 mode'); assert.equal(armorCfg.divert.mode, 'inject'); assert.equal(armorCfg.banner.enabled, true);
   for (const rel of ['bin/antigravity-toolbox.mjs','vendor/localization/localization_engine.js','vendor/agarmor/bin/agarmor.mjs','vendor/region/bin/agy-unlock-2.42.0.exe']) assert.ok(fs.existsSync(path.join(ROOT, rel)), rel);
 });
 
@@ -57,6 +57,15 @@ test('launch guard repairs an official replacement only when host is stopped and
   assert.equal(failed.ok, false); assert.match(failed.error, /signature not found/);
   const stale = ensureRegionBeforeLaunch({ inspect: () => ({ ok: false, stdout: 'still unpatched' }), running: () => false, install: () => ({ status: 0 }), log: () => {} });
   assert.equal(stale.ok, false); assert.match(stale.error, /did not produce/);
+});
+
+test('isRegionBasePatched distinguishes patched from unpatched, partial and ambiguous output', () => {
+  assert.equal(isRegionBasePatched('  статус: patched  размер: 244.2 MB\n  gate auth: patched @ 0x2588002'), true);
+  assert.equal(isRegionBasePatched('  статус: unpatched  размер: 244.2 MB\n  gate auth: unpatched @ 0x2588002'), false, 'unpatched contains substring patched and must not match');
+  assert.equal(isRegionBasePatched('  статус: partial-auth=patched+rename=unpatched'), false);
+  assert.equal(isRegionBasePatched('  статус: ambiguous-auth=patched'), false);
+  assert.equal(isRegionBasePatched('  статус: unknown'), false);
+  assert.equal(isRegionBasePatched(''), false);
 });
 
 test('official electron-updater YAML parser handles minimal and full manifests', () => {
