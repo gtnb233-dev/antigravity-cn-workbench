@@ -5,13 +5,6 @@
     "maxTested": "2.43.1"
   },
   "modules": {
-    "localization": {
-      "enabled": true,
-      "locale": "sc",
-      "brandTitle": "english",
-      "upstream": "antigravity-cn-community/Antigravity-Chinese-Localization",
-      "bundledVersion": "2.41.3_003"
-    },
     "agarmor": {
       "enabled": true,
       "upstream": "Minglink/Antigravity-jailbreak",

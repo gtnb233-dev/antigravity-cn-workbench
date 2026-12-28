@@ -4,12 +4,10 @@ import net from 'node:net';
 import { ROOT, appRoot, asarPath, hostBinary, readConfig, run, runPwsh, exists, readJson, readHostVersion, asarHas, originalStoreDir, wslStatePath, proxyEnv, appendLog } from './core.mjs';
 
 export const modulesDir = () => path.join(ROOT, 'vendor');
-export const localizationDir = () => path.join(modulesDir(), 'localization');
 export const agarmorDir = () => path.join(modulesDir(), 'agarmor');
 export const regionDir = () => path.join(modulesDir(), 'region');
 export const regionExe = () => path.join(regionDir(), 'bin', 'agy-unlock-2.42.0.exe');
 export const agarmorCli = () => path.join(agarmorDir(), 'bin', 'agarmor.mjs');
-export const localizationEngine = () => path.join(localizationDir(), 'localization_engine.js');
 
 export function parseJsonLoose(text) {
   const s = String(text || '').trim();
@@ -100,55 +98,6 @@ export function processRunning() {
   return Number((p.stdout || '').trim() || 0) > 0;
 }
 
-export async function localizationStatus(cfg = readConfig()) {
-  const asar = asarPath();
-  const prefs = readJson(path.join(process.env.APPDATA || '', 'Antigravity', 'localization-prefs.json'), {});
-  const pref = prefs[String(appRoot()).toLowerCase()] || prefs[Object.keys(prefs).find(k => k.toLowerCase() === appRoot().toLowerCase())] || null;
-  const hasPayload = asarHas(asar, 'dist/preload.js', 'ANTIGRAVITY CHINESE LOCALIZATION START');
-  const bakedRoot = path.resolve(localizationDir()).toLowerCase();
-  const prefRootOk = Boolean(pref && pref.repoRoot && path.resolve(pref.repoRoot).toLowerCase() === bakedRoot);
-  const expectedLocale = cfg.modules?.localization?.locale === 'tw' ? 'zh-TW' : 'zh-CN';
-  const localeOk = Boolean(pref && pref.locale === expectedLocale);
-  const packedVersion = readJson(path.join(localizationDir(), 'package.json'), {}).version || null;
-  const packedCurrent = Boolean(pref && pref.packVersion === packedVersion);
-  const runtime = { packedVersion, prefPackVersion: pref?.packVersion || null, packedCurrent, safeMode: Boolean(pref && pref.safeMode === true), pending: Boolean(pref?.probation?.pending), failures: Number.isInteger(pref?.probation?.failures) && pref.probation.failures >= 0 ? pref.probation.failures : 0 };
-  // The runtime keeps safeMode in the preference file between launches. Its presence
-  // means the Chinese UI is disabled even when the ASAR payload is intact.
-  // Both the active preference entry and the installed payload must be on the
-  // same pack revision; a fresh pack may not inherit an old pack's "healthy" flag.
-  runtime.active = Boolean(pref && prefRootOk && localeOk && packedCurrent && !runtime.safeMode);
-  return { status: 'ok', asarExists: exists(asar), hasPayload, pref, prefRootOk, localeOk, runtime, ready: hasPayload && prefRootOk && localeOk && packedCurrent && !runtime.safeMode };
-}
-
-// Called only by an explicit repair while Antigravity is stopped. Reset the
-// probation lease so the freshly launched, updated runtime gets to handshake.
-// Snapshot/rollback covers the previous preference file.
-export function resetLocalizationProbation() {
-  const file = path.join(process.env.APPDATA || '', 'Antigravity', 'localization-prefs.json');
-  const prefs = readJson(file, null);
-  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) return { changed: false, reason: 'preference file missing or invalid' };
-  const key = Object.keys(prefs).find(k => k.toLowerCase() === appRoot().toLowerCase());
-  const entry = key ? prefs[key] : null;
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { changed: false, reason: 'no entry for current installation' };
-  const wasLatched = entry.safeMode === true || Boolean(entry.probation?.pending) || Number(entry.probation?.failures || 0) > 0;
-  if (!wasLatched) return { changed: false, safeMode: false, failures: 0 };
-  const packedVersion = readJson(path.join(localizationDir(), 'package.json'), {}).version || null;
-  const previous = { safeMode: Boolean(entry.safeMode), probation: entry.probation || null, packVersion: entry.packVersion || null };
-  const next = { ...prefs, [key]: { ...entry, packVersion: packedVersion, safeMode: false, probation: { pending: false, failures: 0 } } };
-  fs.writeFileSync(file, JSON.stringify(next, null, 2) + '\n', 'utf8');
-  appendLog('localization probation reset', previous);
-  return { changed: true, file, previous, safeMode: false, failures: 0 };
-}
-
-export function runLocalizationInstall({ noKill = true } = {}) {
-  const cfg = readConfig(); const args = [localizationEngine(), cfg.modules.localization.locale === 'tw' ? '--tw' : '--sc', '--brand-title', cfg.modules.localization.brandTitle || 'english', '--install-dir', appRoot()]; if (noKill) args.push('--no-kill');
-  const r = run(process.execPath, args, { timeout: 180000, env: proxyEnv(), cwd: localizationDir() });
-  appendLog('localization install', { args: args.slice(1), status: r.status, ms: r.ms });
-  return r;
-}
-
-export function restoreLocalization() { const r = run(process.execPath, [localizationEngine(), '--huifu', '--install-dir', appRoot(), '--no-kill'], { timeout: 120000, env: proxyEnv(), cwd: localizationDir() }); return r; }
-
 export function isRegionBasePatched(stdout) {
   const text = String(stdout || '');
   return /\bpatched\b/i.test(text) && !/\b(?:unpatched|partial|unknown|not-found|ambiguous)\b/i.test(text);
@@ -188,18 +137,23 @@ export function parseYml(text) {
   if (files.length) out.files = files; return out;
 }
 
+export function isFullArmorHooksHealthy(layers = {}, compatibility = {}) {
+  const hooks = layers.hooks || {};
+  const oursCount = Array.isArray(hooks.ours) ? hooks.ours.length : Number(hooks.ours || 0);
+  const rulesOk = Boolean(!layers.rules || (layers.rules.pending || 0) === 0);
+  return Boolean(hooks.exists && (hooks.bom || false) === false && oursCount >= 5 && (hooks.drift || 0) === 0 && (hooks.dead || 0) === 0 && rulesOk && compatibility.verified);
+}
+
 export async function combinedStatus() {
-  const cfg = readConfig(); const version = readHostVersion(); const a = agarmorStatus(); const l = await localizationStatus(cfg); const r = regionStatus(); const n = nativeModeStatus();
+  const cfg = readConfig(); const version = readHostVersion(); const a = agarmorStatus(); const r = regionStatus(); const n = nativeModeStatus();
   const layers = a.data?.layers || {};
   const ideEndpointOk = Boolean(layers.ide?.local && !layers.ide?.portDrift);
-  const ideBadge = Boolean(l.hasPayload && ideEndpointOk && layers.ide?.badged);
   const armorCfg = readJson(path.join(agarmorDir(), 'agarmor.config.json'), {});
   const compatibility = agarmorCompatibility(cfg, armorCfg, layers);
-  const oursCount = Array.isArray(layers.hooks?.ours) ? layers.hooks.ours.length : Number(layers.hooks?.ours || 0);
-  // In compatibility mode health means the opposite of full mode: zero injected
-  // hooks, no armor-authored AGENTS.md, and a passthrough proxy with no banner.
-  // In full mode, require active hooks without drift/dead plus inject+banner verified.
-  const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified : Boolean(layers.hooks && layers.hooks.exists && oursCount >= 5 && (layers.hooks.drift || 0) === 0 && (layers.hooks.dead || 0) === 0 && compatibility.verified);
+  // In compatibility mode health means zero injected hooks, no armor-authored
+  // AGENTS.md, and a passthrough proxy with no banner. In full mode, require
+  // active hooks without BOM/drift/dead, clean rules layer, and inject+banner verified.
+  const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified : isFullArmorHooksHealthy(layers, compatibility);
   // v3.5.4+ reports binary residual count; older profiles reported positive coverage.
   const armorOk = Boolean(layers.binary?.armored && (layers.binary?.residual === 0 || layers.binary?.coverage >= 0.9));
   const frozen = Boolean(layers.update?.frozen);
@@ -208,9 +162,9 @@ export async function combinedStatus() {
   return {
     toolbox: { name: 'antigravity-cn-toolbox', version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, root: ROOT },
     host: { root: appRoot(), version, supported, native: n.native, originalStore: n.originalStoreExists, originalSummaries: n.originalSummariesExists, originalBackup: n.originalBackupExists },
-    modules: { localization: l, agarmor: { layers, raw: a.data, exitCode: a.exitCode, compatibility }, region: r },
+    modules: { agarmor: { layers, raw: a.data, exitCode: a.exitCode, compatibility }, region: r },
     services: { flclash7890: fl, agarmor50100: ag },
-    checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, localized: l.hasPayload, payloadBuiltIntoCurrentRoot: l.prefRootOk, locale: l.localeOk, localizationRuntime: Boolean(l.runtime?.active), agarmorEndpoint: ideEndpointOk, agarmorBadge: Boolean(layers.ide?.badged), agarmorBothLabels: ideBadge, agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
+    checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, agarmorEndpoint: ideEndpointOk, agarmorBadge: Boolean(layers.ide?.badged), agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
   };
 }
 export function agarmorCompatibility(cfg, armorCfg = {}, layers = {}) {

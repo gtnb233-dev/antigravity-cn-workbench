@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Bootstrap from an extracted Release ZIP into a stable install directory, then install the three modules.
+# Bootstrap from an extracted Release ZIP into a stable install directory, then install agarmor and region unlock.
 param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\Antigravity-CN-Workbench"), [switch]$NoInstall)
 $ErrorActionPreference = "Stop"
 $Source = Split-Path -Parent $PSScriptRoot
@@ -17,6 +17,6 @@ $node = Get-Command node.exe -ErrorAction SilentlyContinue
 if (-not $node) { throw "Node.js >= 20 is required. Install Node.js and retry." }
 $cli = Join-Path $dstFull "bin\antigravity-toolbox.mjs"
 if ($NoInstall) { & $node.Source $cli status; exit $LASTEXITCODE }
-Write-Host "Running unified install (snapshot -> agarmor -> localization -> region unlock -> verify)..."
+Write-Host "Running unified install (snapshot -> agarmor -> region unlock -> verify)..."
 & $node.Source $cli install @args
 exit $LASTEXITCODE

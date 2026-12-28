@@ -3,9 +3,11 @@
 [![release](https://img.shields.io/github/v/release/gtnb233-dev/antigravity-cn-workbench)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue)](https://github.com/gtnb233-dev/antigravity-cn-workbench/releases/latest)
 
-把 **中文本地化**、**agarmor 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的工具箱。当前主机验证版本：Antigravity **2.43.1** 原生 Windows 后端（2.42.0 仍保留兼容）。
+把 **agarmor v3.6.0 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的一体化工具箱。当前主机验证版本：Antigravity **2.43.1** 原生 Windows 后端（2.42.0 仍保留兼容）。
 
-> 工具箱版本 **v1.2.2** · 内置本地化引擎 2.41.3_003 · agarmor v3.6.0（默认完整装甲模式，支持 `compatibility=true` 切换透传） · 地区解锁继任版 2.5.0-cn2420。
+> 工具箱版本 **v1.2.3** · 内置 agarmor v3.6.0（默认完整装甲模式，支持 `compatibility=true` 切换透传） · 地区解锁继任版 2.5.0-cn2420（v1.2.3 起已彻底移除汉化模块，保留 Antigravity 原生界面）。
+
+**v1.2.3 重要变更：** 彻底移除中文本地化模块与 `vendor/localization/` 目录，工具箱精简为 **agarmor v3.6.0 + 地区解锁** 双模块架构；`repair` 自动跳过汉化注入并在检测到旧版 `app.asar` 残留汉化时从官方 `.armor-orig` 重建纯净原版界面；`verify` 精简为 12 项核心验收，并同步补齐完整模式下 `hooks.json` UTF-8 BOM 检出、`AGENTS.md` 规则层漂移检出、`repairAll` 端口漂移兜底重装以及 CLI 模式文案动态展示。注意：因移除了 `vendor/localization/localization_engine.js`，旧版（v1.2.2 及以下）的 `self-update` 会报缺少该文件，本次升级请直接解压 `v1.2.3` 覆盖或运行 `bootstrap.ps1`，升级后后续自更新恢复正常。
 
 **v1.2.2 重要变更：** 内置 agarmor 从 v3.5.4 升级整合为 **v3.6.0**（含分域隔离帧、AccountShield 风控熔断与 HUD、原生 `--native` mainAgent 层及 Issue #46 第三方汉化保留），统一默认完整模式（`compatibility=false`、`divert.mode=inject`、`banner.enabled=true`、`port=50100`），避免独立安装的 agarmor v3.6.0 与工具箱旧版 v3.5.4 双开打架或被后台 `Ensure` 任务误清空规则与钩子；同时保留工具箱维护的 SSE CRLF/LF 空行分隔、兼容模式真流式 passthrough 与按 UUID 定向会话装甲。修复 `regionStatus()` 中 `/patched/` 缺少词边界导致 `unpatched` 误判的代码缺陷，并在 `combinedStatus()` 新增 `portDrift` 端口错位检测与完整模式钩子验收。
 
@@ -24,31 +26,27 @@ antigravity-toolbox status
 antigravity-toolbox verify
 ```
 
-一次完整验收会检查 17 项：原生 Windows 后端（保留原历史对话库）、当前安装中的汉化 payload 与工具箱路径绑定、locale=zh-CN、汉化运行时未处于 safeMode 熔断、agarmor 本地端点改道、角标、PE 装甲、兼容模式下 0 个注入 hooks 且无 agarmor 规则/旧模式 5 个 hooks 无漂移、更新冻结、地区解锁 auth/plans/全量改名、FlClash:7890、agarmor:50100 等。仅 asar 内有汉化代码不代表界面已启用；`status` 会同时显示 safeMode、待确认状态和失败次数。
+一次完整验收会检查 12 项：原生 Windows 后端（保留原历史对话库）、agarmor 本地端点改道（含端口漂移检测）、角标、PE 装甲、完整模式下 5 个 hooks 无 BOM/漂移/失效且规则层健康（兼容模式下 0 个注入 hooks 且无 agarmor 规则）、更新冻结、地区解锁 auth/plans/全量改名、FlClash:7890、agarmor:50100 等。
 
-## 三模块如何共存
+## 双模块如何共存
 
 | 模块 | 版本/来源 | 写入什么 | 当前状态 |
 |---|---|---|---|
-| 本地化 | antigravity-cn-community/Antigravity-Chinese-Localization，本地修补版 2.41.3_003（MIT） | app.asar 内 26 个 JS 目标、词典、设置内简繁英热切换与自愈钩子；主进程 probation v2 与渲染器重试握手 | 界面中文已生效，运行时健康探测通过；短暂重启不再累计失败，真实连续不健康仍自动回退英文 |
-| agarmor | Minglink/Antigravity-jailbreak **v3.6.0**（非商业许可，含本地维护补丁） | 完整模式写 app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标、language_server.exe 等长装甲、baseline/rules/hooks/update freeze，内置分域隔离帧、AccountShield HUD 与 Issue #46 汉化保留；切 `compatibility=true` 时退回原样流式 passthrough + 按 UUID 定向会话装甲 | 绿色「无限N代」角标、代理 50100、ARMD 钩子与规则统一由工具箱托管，避免双开冲突 |
-| 地区解锁 | gtnb233-dev/agy-unlock-zn 继任分支 **2.5.0-cn2420** | Windows PE：hasValidAuth + plans242 + 全量 ineligible/license 改名；WSL ELF 仅作备用 | 原生后端补丁后真实登录、历史库 93 条摘要加载、模型对话正常 |
+| agarmor | Minglink/Antigravity-jailbreak **v3.6.0**（非商业许可，含本地维护补丁） | 完整模式写 app.asar 的 dist/lsDefaults.js 端点改道、main.js 角标、language_server.exe 等长装甲、baseline/rules/hooks/update freeze，内置分域隔离帧与 AccountShield HUD；切 `compatibility=true` 时退回原样流式 passthrough + 按 UUID 定向会话装甲 | 绿色「无限N代」角标、代理 50100、ARMD 钩子与规则统一由工具箱托管，避免双开冲突 |
+| 地区解锁 | gtnb233-dev/agy-unlock-zn 继任分支 **2.5.0-cn2420** | Windows PE：hasValidAuth + plans242 + 全量 ineligible/license 改名；WSL ELF 仅作备用 | 原生后端补丁后真实登录、历史库加载、模型对话正常 |
 
 ### 写入顺序是协议的一部分
 
-1. **官方基座快照**：Antigravity 更新后当前 app.asar 是官方新版，工具箱先把它写入 app.asar.armor-orig / .bak。
-2. **agarmor 先构建**：从官方基座生成「端点改道 + 角标」的 app.asar。
-3. **本地化第二趟**：从此 agarmor 基座注入中文与热切换运行时，得到两套能力都在的最终 app.asar。
-4. **地区解锁后置**：在 Windows PE 写等长解锁字节，不碰 asar。
-5. **回读验证**：缺任一模块就恢复本轮开始前的快照并明确报错，不留半成品。
-
-反向顺序（先汉化再由 agarmor ensure 重建）会丢汉化，工具箱不会那样做。内置本地化 after-update 钩子已改为调用 `antigravity-toolbox repair --after-update`，统一执行上述事务。
+1. **官方基座快照**：Antigravity 更新后当前 app.asar 是官方新版，工具箱先把它写入 app.asar.armor-orig / .bak；若检测到旧版残留汉化，先由纯净 `.armor-orig` 复原。
+2. **agarmor 构建**：从官方基座生成「端点改道 + 角标」的 app.asar，并写入 PE 装甲、规则、钩子与更新冻结。
+3. **地区解锁后置**：在 Windows PE 写等长解锁字节，不碰 asar。
+4. **回读验证**：缺任一核心项就恢复本轮开始前的快照并明确报错，不留半成品。
 
 ## 安装
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0–2.43.1、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.2.2.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.2.3.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1
@@ -159,11 +157,9 @@ antigravity-toolbox update --antigravity-only --apply
 2. 工具箱自身更新：下载 GitHub Release ZIP，校验 GitHub 资产的 `sha256:` digest 或 SHA256SUMS，解压到暂存目录，验证 package 版本与必需模块，再覆盖程序文件；保留 state/logs 与 vendor/agarmor/state。
 3. 快照 `app.asar`、`app.asar.bak`、`app.asar.armor-orig`、`app-update.yml`、`language_server.exe` 等。
 4. 把新版官方 asar 重定位为 agarmor 基座，避免旧 armor-orig 拼到新版本上。
-5. 运行内置 agarmor v3.6.0（包含 binary 层、分域帧、AccountShield 与第三方汉化保留）：对同系列的未知小版本支持自动重锚适配。
-6. 本地化引擎从 agarmor 基座重建；失败则本轮回滚，不会留下坏 asar。
-7. 地区解锁：固定签名优先；当前已验证覆盖 2.42.0 的 Windows PE。未知大改版若二进制签名失效，repair 会失败并回滚，同时把当前版本显示为“未验证的新版本”。此时需要继任者用 `vendor/region` 的 learn/签名包增加新 profile 并发布新的 GitHub Release；工具箱自更新后即可继续适配。不会谎称任意未来版本已保证可用。
-8. 显式修复在重启前仅清除当前安装的汉化 probation/safeMode 租约；渲染器启动后必须重新握手确认健康。
-9. 验证 17 项通过后写入 installedHostVersion 并启动应用。
+5. 运行内置 agarmor v3.6.0（包含 binary 层、分域帧与 AccountShield）：对同系列的未知小版本支持自动重锚适配。
+6. 地区解锁：固定签名优先；当前已验证覆盖 2.42.0–2.43.1 的 Windows PE。未知大改版若二进制签名失效，repair 会失败并回滚，同时把当前版本显示为“未验证的新版本”。此时需要继任者用 `vendor/region` 的 learn/签名包增加新 profile 并发布新的 GitHub Release；工具箱自更新后即可继续适配。不会谎称任意未来版本已保证可用。
+7. 验证 12 项通过后写入 installedHostVersion 并启动应用。
 
 ### 后台更新钩子
 

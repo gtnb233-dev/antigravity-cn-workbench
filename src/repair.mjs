@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { ROOT, appRoot, resourcesDir, asarPath, hostBinary, updateYml, antigravityExe, wslStatePath, userDataDir, STATE_DIR, readConfig, readHostVersion, exists, ensureDir, readJson, writeJson, sha256File, copyFileDurable, loadState, saveState, runPwsh, sleep, appendLog, proxyEnv, cmpVersion, run, asarHas, readAsarBytes } from './core.mjs';
-import { tcpOpen, agarmorDir, agarmorCli, agarmorStatus, agarmorEnsure, agarmorInstall, ensureDivert, stopDivert, stopAntigravity, processRunning, localizationStatus, resetLocalizationProbation, runLocalizationInstall, regionStatus, regionInstall, combinedStatus, parseJsonLoose } from './modules.mjs';
+import { tcpOpen, agarmorDir, agarmorCli, agarmorStatus, agarmorEnsure, agarmorInstall, ensureDivert, stopDivert, stopAntigravity, processRunning, regionStatus, regionInstall, combinedStatus, parseJsonLoose } from './modules.mjs';
 
 export const snapshotsDir = () => path.join(STATE_DIR, 'snapshots');
 const hostFiles = () => [
@@ -20,7 +20,7 @@ export function createSnapshot(label = 'manual') {
   const cfg = readConfig(); const version = readHostVersion() || 'unknown'; const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14); const id = stamp + '-v' + version + '-' + String(label).replace(/[^a-z0-9_-]/gi, '_');
   const dir = path.join(snapshotsDir(), id); ensureDir(dir); const manifest = { id, label, hostVersion: version, createdAt: new Date().toISOString(), appRoot: appRoot(), files: [] };
   for (const it of hostFiles()) { const src = path.join(appRoot(), it.rel); if (!exists(src)) { if (!it.optional) throw new Error('Cannot snapshot missing host file: ' + src); continue; } const dst = path.join(dir, it.key + path.extname(src)); copyFileDurable(src, dst); const st = fs.statSync(src); manifest.files.push({ ...it, source: src, stored: path.basename(dst), size: st.size, sha256: sha256File(dst), mtimeMs: st.mtimeMs }); }
-  for (const [key, src] of [['wsl_state.json', wslStatePath()], ['localization-prefs.json', path.join(userDataDir(), 'localization-prefs.json')], ['toolbox-state.json', path.join(STATE_DIR, 'toolbox-state.json')]]) { if (exists(src)) { const dst = path.join(dir, key); copyFileDurable(src, dst); manifest.files.push({ key, stored: key, source: src, size: fs.statSync(dst).size, sha256: sha256File(dst) }); } }
+  for (const [key, src] of [['wsl_state.json', wslStatePath()], ['toolbox-state.json', path.join(STATE_DIR, 'toolbox-state.json')]]) { if (exists(src)) { const dst = path.join(dir, key); copyFileDurable(src, dst); manifest.files.push({ key, stored: key, source: src, size: fs.statSync(dst).size, sha256: sha256File(dst) }); } }
   writeJson(path.join(dir, 'manifest.json'), manifest);
   const st = loadState(); st.snapshots = (st.snapshots || []).filter(x => x.id !== id); st.snapshots.push({ id, dir, at: manifest.createdAt, hostVersion: version, label }); const keep = cfg.snapshots?.keep || 4;
   while (st.snapshots.length > keep) { const old = st.snapshots.shift(); try { fs.rmSync(old.dir, { recursive: true, force: true }); } catch {} }
@@ -131,7 +131,7 @@ export function ensureRegionBeforeLaunch({ inspect = regionStatus, install = reg
 }
 
 export { processRunning, stopAntigravity };
-function moduleChecksPass(c) { return Boolean(c.nativeBackend && c.originalStore && c.localized && c.payloadBuiltIntoCurrentRoot && c.locale && c.localizationRuntime && c.agarmorEndpoint && c.agarmorBadge && c.agarmorBothLabels && c.agarmorArmor && c.agarmorHooks && c.regionBase && c.regionPlans && c.regionUnlocked && c.divert); }
+function moduleChecksPass(c) { return Boolean(c.nativeBackend && c.originalStore && c.agarmorEndpoint && c.agarmorBadge && c.agarmorArmor && c.agarmorHooks && c.regionBase && c.regionPlans && c.regionUnlocked && c.divert); }
 function summarizeChecks(c) { return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'boolean' ? v : Boolean(v)])); }
 
 export async function repairAll(opts = {}) {
@@ -159,6 +159,12 @@ export async function repairAll(opts = {}) {
         else if (exists(bak) && !asarHas(bak, 'dist/preload.js', 'ANTIGRAVITY CHINESE LOCALIZATION START') && asarHas(bak, 'package.json', JSON.stringify(hostVer || '').slice(1, -1))) base = bak;
         if (base) { if (!exists(orig) || sha256File(orig) !== sha256File(base)) { copyFileDurable(base, orig); push('officialBaseRebased', { version: hostVer, sha256: sha256File(orig) }); } if (!exists(bak) || sha256File(bak) !== sha256File(base)) copyFileDurable(base, bak); }
       }
+      // If a legacy localization payload still lives in app.asar, restore the clean official
+      // origin archive first so agarmor v3.6.0's third-party preservation does not carry it over.
+      if (localizedNow && exists(orig) && !asarHas(orig, 'dist/preload.js', 'ANTIGRAVITY CHINESE LOCALIZATION START')) {
+        copyFileDurable(orig, asar);
+        push('legacyLocalizationStripped', { restoredFrom: orig });
+      }
     } catch (e) { push('officialBaseCheck', { warning: String(e.message || e) }); }
     const agcfg = configureAgarmor(); push('agarmorConfig', agcfg);
     const compatibility = agcfg.compatibility === true;
@@ -169,18 +175,17 @@ export async function repairAll(opts = {}) {
     let text = (r.stdout + r.stderr).trim(); push('agarmorInstall', { exitCode: r.status, tail: text.slice(-1200) });
     // Ensure binary layer separately; an already-armored incompatible shape stays untouched unless safe.
     let ag = agarmorStatus(); push('agarmorAfter', { exitCode: ag.exitCode, layers: ag.data?.layers ? { binary: ag.data.layers.binary, ide: ag.data.layers.ide, hooks: ag.data.layers.hooks } : null });
-    if (!(ag.data?.layers?.ide?.local && ag.data?.layers?.ide?.badged)) {
+    if (!(ag.data?.layers?.ide?.local && !ag.data?.layers?.ide?.portDrift && ag.data?.layers?.ide?.badged)) {
       // In compatibility mode never call the all-layer ensure path: it would re-enable
       // the very prompt-injection layers we just removed.
       r = compatibility ? agarmorInstall(true, ['--layer=ide,binary,update']) : agarmorEnsure(true, []);
       push(compatibility ? 'agarmorCompatFallback' : 'agarmorEnsureAll', { exitCode: r.status, tail: (r.stdout + r.stderr).trim().slice(-1200) }); ag = agarmorStatus(); push('agarmorAfterAll', { exitCode: ag.exitCode, layers: ag.data?.layers || null });
     }
     const div = await ensureDivert({ port: cfg.modules.agarmor.port || 50100, restartIfForeign: true }); push('divert', div);
-    const loc = runLocalizationInstall({ noKill: true }); push('localization', { exitCode: loc.status, tail: (loc.stdout + loc.stderr).trim().slice(-1600) }); if (loc.status !== 0) throw new Error('Localization install failed'); const probation = resetLocalizationProbation(); push('localizationProbation', probation);
     const reg = regionInstall({ ifNeeded: true }); push('regionUnlock', { exitCode: reg.status, tail: (reg.stdout + reg.stderr).trim().slice(-1000) }); if (reg.status !== 0) throw new Error('Region unlock failed');
     const after = await combinedStatus(); push('verify', { checks: summarizeChecks(after.checks), version: after.host.version });
     const pass = moduleChecksPass(after.checks); if (!pass) throw new Error('Post-install verification failed: ' + Object.entries(after.checks).filter(([k, v]) => typeof v === 'boolean' && !v).map(([k]) => k).join(', '));
-    const st = loadState(); st.installedHostVersion = after.host.version; st.modules = { localization: { hasPayload: after.modules.localization.hasPayload, prefRootOk: after.modules.localization.prefRootOk, locale: after.modules.localization.localeOk }, agarmor: after.modules.agarmor.layers, region: { base: after.modules.region.basePatched, plans: after.modules.region.plansPatched } }; st.lastGoodAt = new Date().toISOString(); st.lastRepair = { at: st.lastGoodAt, reason, snapshot: snap?.id || null, hostVersion: after.host.version }; st.history = [...(st.history || []), { at: st.lastGoodAt, action: 'repair', reason, hostVersion: after.host.version, snapshot: snap?.id || null }].slice(-50); saveState(st);
+    const st = loadState(); st.installedHostVersion = after.host.version; st.modules = { agarmor: after.modules.agarmor.layers, region: { base: after.modules.region.basePatched, plans: after.modules.region.plansPatched } }; st.lastGoodAt = new Date().toISOString(); st.lastRepair = { at: st.lastGoodAt, reason, snapshot: snap?.id || null, hostVersion: after.host.version }; st.history = [...(st.history || []), { at: st.lastGoodAt, action: 'repair', reason, hostVersion: after.host.version, snapshot: snap?.id || null }].slice(-50); saveState(st);
     let launchedPid = null; if (opts.relaunch || (wasRunning && opts.relaunch !== false && !opts.noRelaunch)) launchedPid = launchAntigravity(); push('complete', { ok: true, launchedPid });
     return { ok: true, reason, hostVersion: after.host.version, snapshot: snap?.id || null, checks: summarizeChecks(after.checks), stages: log, launchedPid };
   } catch (e) {

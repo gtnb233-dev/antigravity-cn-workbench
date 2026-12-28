@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.3 — 2026-12-28
+
+### 彻底移除中文本地化模块并补齐完整模式健康校验
+- 移除汉化：删除 `vendor/localization/` 全部源码、词典、脚本与测试，移除 `toolbox.config.json` 中的 `modules.localization` 节点，移除 `src/modules.mjs`、`src/repair.mjs`、`src/selfupdate.mjs` 与 `bin/antigravity-toolbox.mjs` 中的汉化安装、probation 租约与校验逻辑；工具箱精简为 **agarmor v3.6.0 + 地区解锁** 双模块，保持 Antigravity 原生界面。
+- 旧汉化自动清除：`repairAll()` 在检测到当前 `app.asar` 残留旧版汉化标记且纯净官方 `.armor-orig` 存在时，会先复原 `.armor-orig` 再由 `agarmor` 重建，防止 v3.6.0 的第三方补丁保留机制把旧汉化带入新包。`restoreSnapshot()` 仍保留对旧快照中 `localization-prefs.json` 的兼容恢复。
+- 复审加固：
+  - `src/modules.mjs` 新增并导出 `isFullArmorHooksHealthy()`：完整模式（`compatibility=false`）下同时校验 `hooks.bom === false`、`ours >= 5`、`drift === 0`、`dead === 0`、`rules.pending === 0` 与 `compatibility.verified`，防止带 BOM 的 `hooks.json` 或漂移的 `AGENTS.md` 漏过验收；`verify` 精简为 12 项核心检查。
+  - `src/repair.mjs` 的 `agarmorInstall` 二次兜底判断补充 `!ide.portDrift`。
+  - `bin/antigravity-toolbox.mjs` 的 `status` 输出改为根据当前 `compatibility.enabled` 动态展示「全局模式=完整装甲(inject)」或「普通会话=兼容流式」，不再硬编码误导文案。
+- 升级说明：因不再打包 `vendor/localization/localization_engine.js`，旧版（`v1.2.2` 及以下）的 `self-update` 会报缺少该文件；请使用 `v1.2.3` 发行包直接覆盖安装或执行 `bootstrap.ps1`，升至 `v1.2.3` 后后续在线自更新恢复正常。
+- 回归：工具箱 14/14（新增 `isFullArmorHooksHealthy` 校验 BOM/drift/dead/rules 漂移回归，并断言 `vendor/localization` 不存在）、内置 agarmor v3.6.0 260/260、地区解锁 184/184，合计 458 项通过。
+
 ## v1.2.2 — 2026-12-28
 
 ### 升级整合 agarmor v3.6.0、修复地区状态判定与端口漂移检测

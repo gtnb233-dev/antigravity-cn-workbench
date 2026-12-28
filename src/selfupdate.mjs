@@ -31,7 +31,7 @@ export async function stageToolboxUpdate(release, workDir, opts = {}) {
   const walk = (dir, depth) => { if (depth > 3 || pkgDir) return; for (const ent of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, ent.name); if (ent.isDirectory()) walk(p, depth + 1); else if (ent.name === 'package.json' && depth <= 2) { try { const pj = JSON.parse(fs.readFileSync(p, 'utf8')); if (pj.name === 'antigravity-cn-toolbox') { pkgDir = dir; return; } } catch {} } } };
   walk(extractDir, 0); if (!pkgDir) throw new Error('Toolbox package.json not found after extraction');
   const stagedVersion = normalizeVersion(JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')).version); if (release.latest && normalizeVersion(release.latest) !== stagedVersion) throw new Error('Release version mismatch: ' + release.latest + ' vs ' + stagedVersion);
-  for (const req of ['bin/antigravity-toolbox.mjs', 'vendor/localization/localization_engine.js', 'vendor/agarmor/bin/agarmor.mjs', 'vendor/region/bin/agy-unlock-2.42.0.exe']) if (!fs.existsSync(path.join(pkgDir, req))) throw new Error('Staged toolbox missing ' + req);
+  for (const req of ['bin/antigravity-toolbox.mjs', 'vendor/agarmor/bin/agarmor.mjs', 'vendor/region/bin/agy-unlock-2.42.0.exe']) if (!fs.existsSync(path.join(pkgDir, req))) throw new Error('Staged toolbox missing ' + req);
   return { ok: true, zip, sha256: actual, expected, stagedVersion, dir: pkgDir };
 }
 

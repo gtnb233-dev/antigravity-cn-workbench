@@ -1,9 +1,9 @@
 {
   "name": "antigravity-cn-toolbox",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "type": "module",
-  "description": "Unified maintenance toolbox for Antigravity: Chinese localization, agarmor, region unlock, guarded updates and self-healing.",
+  "description": "Unified maintenance toolbox for Antigravity: agarmor, region unlock, guarded updates and self-healing.",
   "bin": {
     "antigravity-toolbox": "bin/antigravity-toolbox.mjs"
   },
