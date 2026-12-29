@@ -6,7 +6,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { cmpVersion, normalizeVersion, readAsarBytes, asarHas, sha256, sha256File, parseArgs, readConfig, ROOT, run } from '../src/core.mjs';
-import { parseYml, agarmorCompatibility, isRegionBasePatched, isFullArmorHooksHealthy } from '../src/modules.mjs';
+import { parseYml, agarmorCompatibility, isRegionBasePatched, isFullArmorHooksHealthy, probeDivertStats } from '../src/modules.mjs';
 import { checkAntigravityUpdate } from '../src/updates.mjs';
 import { stageToolboxUpdate, applyStagedToolbox } from '../src/selfupdate.mjs';
 import { armorStatus, enableArmorTarget, disableArmorTarget } from '../src/armor.mjs';
@@ -19,9 +19,11 @@ test('repository metadata and config are valid', () => {
   assert.equal(pkg.name, 'antigravity-cn-toolbox'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(cfg.modules.agarmor.bundledVersion, '3.6.0'); assert.equal(cfg.modules.region.bundledVersion, '2.5.0-cn2420'); assert.equal(cfg.modules.localization, undefined, 'localization module was removed in v1.2.3'); assert.match(cfg.updates.repository, /^gtnb233-dev\//);
   const armorPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'package.json'), 'utf8')); assert.equal(armorPkg.name, 'agarmor'); assert.equal(armorPkg.version, cfg.modules.agarmor.bundledVersion);
-  const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true); assert.equal(cfg.modules.agarmor.compatibility, false, 'v1.2.2+ defaults to full agarmor v3.6.0 mode'); assert.equal(armorCfg.divert.mode, 'inject'); assert.equal(armorCfg.banner.enabled, true);
+  const armorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'agarmor', 'agarmor.config.json'), 'utf8')); assert.equal(armorCfg.divert.port, cfg.modules.agarmor.port); assert.equal(armorCfg.divert.proxy, cfg.modules.agarmor.proxy); assert.equal(armorCfg.freeze.enabled, true); assert.equal(cfg.modules.agarmor.compatibility, false, 'v1.2.2+ defaults to full agarmor v3.6.0 mode'); assert.equal(armorCfg.divert.mode, 'inject'); assert.equal(armorCfg.divert.frame, 'auto', 'v1.2.4 enables v3.6.0 auto domain-isolated framing'); assert.equal(armorCfg.banner.enabled, true);
   for (const rel of ['bin/antigravity-toolbox.mjs','vendor/agarmor/bin/agarmor.mjs','vendor/region/bin/agy-unlock-2.42.0.exe']) assert.ok(fs.existsSync(path.join(ROOT, rel)), rel);
   assert.equal(fs.existsSync(path.join(ROOT, 'vendor', 'localization')), false, 'vendor/localization must remain absent');
+  assert.equal(fs.existsSync(path.join(ROOT, 'tests', 'agarmor-v3.5.1-upstream.json')), false, 'obsolete v3.5.1 manifest removed');
+  assert.equal(fs.existsSync(path.join(ROOT, 'tests', 'agarmor-v3.5.4-upstream.json')), false, 'obsolete v3.5.4 manifest removed');
 });
 
 test('semantic version comparison handles v-prefix and short forms', () => {
@@ -104,6 +106,33 @@ test('full armor hooks health check rejects BOM, drift, dead hooks, pending rule
   assert.equal(isFullArmorHooksHealthy({ ...okLayers, hooks: { ...okLayers.hooks, dead: 1 } }, okCompat), false);
   assert.equal(isFullArmorHooksHealthy({ ...okLayers, rules: { pending: 1, notes: ['drifted'] } }, okCompat), false, 'drifted/missing AGENTS.md must fail');
   assert.equal(isFullArmorHooksHealthy(okLayers, { enabled: false, verified: false }), false);
+});
+
+test('probeDivertStats reads live proxy mode and degrades cleanly to null on error', async () => {
+  let mode = 'inject';
+  let statusCode = 200;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/__agarmor_stats') {
+      res.writeHead(statusCode, { 'content-type': 'application/json' });
+      res.end(statusCode === 200 ? JSON.stringify({ ok: true, mode, state: 'ARMED' }) : 'err');
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  try {
+    const s1 = await probeDivertStats(port);
+    assert.equal(s1.mode, 'inject'); assert.equal(s1.state, 'ARMED');
+    mode = 'passthrough';
+    const s2 = await probeDivertStats(port);
+    assert.equal(s2.mode, 'passthrough');
+    statusCode = 500;
+    assert.equal(await probeDivertStats(port), null);
+  } finally {
+    await new Promise(r => server.close(r));
+  }
+  assert.equal(await probeDivertStats(port, { timeoutMs: 300 }), null);
 });
 
 test('compatibility mode requires passive hooks, absent armor rules and an unmodified passthrough stream', () => {

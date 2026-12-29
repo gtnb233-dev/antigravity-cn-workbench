@@ -10,7 +10,7 @@ import zipfile
 # Toolbox-maintained deltas on top of the immutable upstream v3.6.0 archive.
 # Every other vendored file must match the upstream manifest byte-for-byte.
 MAINTAINED_ARMOR_FILES = {
-    'agarmor.config.json': '6e9ac0df31e8610281680f956a386b74af35bd73fdd26966f94542a5fc4dae70',
+    'agarmor.config.json': '6e2feb7177a04926d19fae5f741777c693272742f1e799770fd3d44d86a56275',
     'src/layers/outbound.mjs': '25b3a4b6d57012fa84ea3610bbffde8a69c661afe76323c7d5d9e069b89a859c',
     'tests/banner.test.mjs': '96e83cf1fdb45711d6914f5a933aa29422a1f32402dc85637fbf475a16204493',
     'src/layers/divert.mjs': '1dc70d1e31ff0521d4834cedd0761b05cfe9213f109010ffe293ab5381772f10',

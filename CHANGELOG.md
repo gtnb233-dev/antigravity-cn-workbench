@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.4 — 2026-12-29
+
+### 启用 v3.6.0 分域帧路由、自更新热重启代理与运行态模式校验
+- 分域路由：`vendor/agarmor/agarmor.config.json` 与 `src/repair.mjs` 的 `configureAgarmor()` 将默认 `divert.frame` 升级为 `"auto"`，完整启用 v3.6.0 的模型与意图分域隔离帧（工程与创作语境分离，降低误拦截）。
+- 自更新代理同步：`src/modules.mjs` 新增 `restartDivertTask()`，`bin/antigravity-toolbox.mjs` 在 `self-update --apply` 和 `update --apply` 更新工具箱后自动平滑重启 `Antigravity-CN-Toolbox-Proxy` 任务加载新版代码，不再遗留旧内存进程。
+- 运行态校验：`src/modules.mjs` 新增 `probeDivertStats()`，`combinedStatus()` 实时读取 `http://127.0.0.1:50100/__agarmor_stats` 的 `mode` 与 `state`；若运行中代理的 `mode` 与期望配置不符则标红 `agarmorHooks`，消除磁盘与内存不一致的假绿。
+- 防双代理冲突：`autostart install` 自动清理用户开机自启目录中冲突的独立 `agarmor-divert.lnk`，防止重启后再次拉起额外的 `50101` 代理。
+- 仓库与文案收尾：`scripts/bootstrap.ps1` 默认目录统一为 `%LOCALAPPDATA%\Programs\Antigravity-CN-Toolbox`；清理 CLI 残留「三模块」「中文工具箱」文案；删除已废弃的 `tests/agarmor-v3.5.1-upstream.json` 与 `tests/agarmor-v3.5.4-upstream.json`。
+- 回归：工具箱 15/15（新增 `probeDivertStats` HTTP 实测、`"frame": "auto"` 与废弃清单移除断言）、内置 agarmor v3.6.0 260/260、地区解锁 184/184，合计 459 项通过。
+
 ## v1.2.3 — 2026-12-28
 
 ### 彻底移除中文本地化模块并补齐完整模式健康校验

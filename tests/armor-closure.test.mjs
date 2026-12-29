@@ -17,7 +17,7 @@ test('bundled agarmor v3.6.0 is complete on disk and tracked in Git, including s
   // Keep upstream hashes in the manifest immutable and enumerate every local
   // change explicitly, so an accidental edit or missed file is still rejected.
   const maintained = {
-    'agarmor.config.json': '6e9ac0df31e8610281680f956a386b74af35bd73fdd26966f94542a5fc4dae70',
+    'agarmor.config.json': '6e2feb7177a04926d19fae5f741777c693272742f1e799770fd3d44d86a56275',
     'src/layers/outbound.mjs': '25b3a4b6d57012fa84ea3610bbffde8a69c661afe76323c7d5d9e069b89a859c',
     'tests/banner.test.mjs': '96e83cf1fdb45711d6914f5a933aa29422a1f32402dc85637fbf475a16204493',
     // v1.1.0: true streaming for compatibility passthrough (no 20 s whole-turn buffer).

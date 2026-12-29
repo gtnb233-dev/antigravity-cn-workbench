@@ -27,6 +27,41 @@ export function tcpOpen(port, host = '127.0.0.1', timeout = 800) {
   });
 }
 
+export async function probeDivertStats(port = 50100, { host = '127.0.0.1', timeoutMs = 1500 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`http://${host}:${port}/__agarmor_stats`, { signal: ctrl.signal });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function restartDivertTask({ port = 50100 } = {}) {
+  const cfg = readConfig();
+  const proxyTask = cfg.autostart?.proxyTaskName || 'Antigravity-CN-Toolbox-Proxy';
+  const probe = runPwsh("$t=Get-ScheduledTask -TaskName '" + proxyTask + "' -ErrorAction SilentlyContinue; if($t){'yes|'+$t.State}else{'no'}", { timeout: 12000 });
+  if (!(probe.stdout || '').trim().startsWith('yes|')) return { ok: false, skipped: true, reason: 'proxy task not registered', task: proxyTask };
+  runPwsh("Stop-ScheduledTask -TaskName '" + proxyTask + "' -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800", { timeout: 12000 });
+  stopDivert(port);
+  await new Promise(r => setTimeout(r, 800));
+  const st = runPwsh("Start-ScheduledTask -TaskName '" + proxyTask + "'; 'ok'", { timeout: 12000 });
+  let up = false;
+  for (let i = 0; i < 40; i++) {
+    up = await tcpOpen(port);
+    if (up) break;
+    await new Promise(r => setTimeout(r, 250));
+  }
+  const stats = up ? await probeDivertStats(port) : null;
+  appendLog('divert restarted', { port, task: proxyTask, up, mode: stats?.mode || null });
+  return { ok: up, task: proxyTask, port, startExit: st.status, mode: stats?.mode || null, state: stats?.state || null };
+}
+
 export function agarmorStatus() {
   const r = run(process.execPath, [agarmorCli(), 'status', '--json'], { timeout: 30000, env: proxyEnv() });
   const data = parseJsonLoose(r.stdout);
@@ -149,21 +184,29 @@ export async function combinedStatus() {
   const layers = a.data?.layers || {};
   const ideEndpointOk = Boolean(layers.ide?.local && !layers.ide?.portDrift);
   const armorCfg = readJson(path.join(agarmorDir(), 'agarmor.config.json'), {});
+  const port = cfg.modules.agarmor.port || 50100;
+  const fl = await tcpOpen(7890), ag = await tcpOpen(port);
+  const liveStats = ag ? await probeDivertStats(port) : null;
   const compatibility = agarmorCompatibility(cfg, armorCfg, layers);
+  const expectedMode = compatibility.enabled ? 'passthrough' : 'inject';
+  const liveMode = typeof liveStats?.mode === 'string' ? liveStats.mode : null;
+  const liveModeMatched = liveMode ? liveMode === expectedMode : null;
+  compatibility.liveMode = liveMode;
+  compatibility.liveModeMatched = liveModeMatched;
+  if (liveModeMatched === false) compatibility.verified = false;
   // In compatibility mode health means zero injected hooks, no armor-authored
   // AGENTS.md, and a passthrough proxy with no banner. In full mode, require
   // active hooks without BOM/drift/dead, clean rules layer, and inject+banner verified.
-  const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified : isFullArmorHooksHealthy(layers, compatibility);
+  const hooksOk = compatibility.enabled ? compatibility.injectionDisabled && compatibility.transportUnmodified && liveModeMatched !== false : isFullArmorHooksHealthy(layers, compatibility);
   // v3.5.4+ reports binary residual count; older profiles reported positive coverage.
   const armorOk = Boolean(layers.binary?.armored && (layers.binary?.residual === 0 || layers.binary?.coverage >= 0.9));
   const frozen = Boolean(layers.update?.frozen);
-  const fl = await tcpOpen(7890), ag = await tcpOpen(cfg.modules.agarmor.port || 50100);
   const supported = Boolean(version && cmpLoose(version, cfg.supportedHost.min) >= 0 && cmpLoose(version, cfg.supportedHost.maxTested) <= 0);
   return {
     toolbox: { name: 'antigravity-cn-toolbox', version: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, root: ROOT },
     host: { root: appRoot(), version, supported, native: n.native, originalStore: n.originalStoreExists, originalSummaries: n.originalSummariesExists, originalBackup: n.originalBackupExists },
     modules: { agarmor: { layers, raw: a.data, exitCode: a.exitCode, compatibility }, region: r },
-    services: { flclash7890: fl, agarmor50100: ag },
+    services: { flclash7890: fl, agarmor50100: ag, agarmorLiveMode: liveMode, agarmorShieldState: liveStats?.state || null },
     checks: { nativeBackend: n.native, originalStore: n.originalStoreExists, agarmorEndpoint: ideEndpointOk, agarmorBadge: Boolean(layers.ide?.badged), agarmorArmor: armorOk, agarmorHooks: hooksOk, updateFrozen: frozen, regionBase: r.basePatched, regionPlans: r.plansPatched, regionUnlocked: r.ok, flclash: fl, divert: ag },
   };
 }

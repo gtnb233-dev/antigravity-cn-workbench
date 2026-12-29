@@ -5,7 +5,9 @@
 
 把 **agarmor v3.6.0 端点改道与无限N代角标**、**地区资格解锁** 合并成一个可回滚、可自愈、可检测更新的一体化工具箱。当前主机验证版本：Antigravity **2.43.1** 原生 Windows 后端（2.42.0 仍保留兼容）。
 
-> 工具箱版本 **v1.2.3** · 内置 agarmor v3.6.0（默认完整装甲模式，支持 `compatibility=true` 切换透传） · 地区解锁继任版 2.5.0-cn2420（v1.2.3 起已彻底移除汉化模块，保留 Antigravity 原生界面）。
+> 工具箱版本 **v1.2.4** · 内置 agarmor v3.6.0（默认完整装甲模式 + `frame: "auto"` 分域路由，支持 `compatibility=true` 切换透传） · 地区解锁继任版 2.5.0-cn2420。
+
+**v1.2.4 重要变更：** 默认开启 agarmor v3.6.0 分域隔离帧路由 `divert.frame="auto"`（按模型与意图自动隔离工程与创作帧）；`self-update --apply` / `update --apply` 升级工具箱后自动热重启 `Antigravity-CN-Toolbox-Proxy` 代理任务；`combinedStatus()` 新增运行态 `/__agarmor_stats` 实时 `mode` 一致性校验，防止磁盘配置与内存代理进程错位漏报；`autostart install` 自动清理开机自启目录中冲突的独立 `agarmor-divert.lnk`；统一 `bootstrap.ps1` 默认目录为 `%LOCALAPPDATA%\Programs\Antigravity-CN-Toolbox` 并移除仓库中过时的 v3.5.1/v3.5.4 清单。
 
 **v1.2.3 重要变更：** 彻底移除中文本地化模块与 `vendor/localization/` 目录，工具箱精简为 **agarmor v3.6.0 + 地区解锁** 双模块架构；`repair` 自动跳过汉化注入并在检测到旧版 `app.asar` 残留汉化时从官方 `.armor-orig` 重建纯净原版界面；`verify` 精简为 12 项核心验收，并同步补齐完整模式下 `hooks.json` UTF-8 BOM 检出、`AGENTS.md` 规则层漂移检出、`repairAll` 端口漂移兜底重装以及 CLI 模式文案动态展示。注意：因移除了 `vendor/localization/localization_engine.js`，旧版（v1.2.2 及以下）的 `self-update` 会报缺少该文件，本次升级请直接解压 `v1.2.3` 覆盖或运行 `bootstrap.ps1`，升级后后续自更新恢复正常。
 
@@ -46,13 +48,13 @@ antigravity-toolbox verify
 
 系统要求：Windows 10/11 x64、Node.js ≥ 20（已验证 v26.15.0）、Antigravity 2.42.0–2.43.1、FlClash 混合端口 7890 与 agarmor 出站配置可用。
 
-从 GitHub Release 下载 `antigravity-cn-toolbox-v1.2.3.zip`，解压到固定目录后，在该目录运行：
+从 GitHub Release 下载 `antigravity-cn-toolbox-v1.2.4.zip`，解压到固定目录后，在该目录运行：
 
 ```powershell
 .\scripts\bootstrap.ps1
 ```
 
-默认安装到 `%LOCALAPPDATA%\Programs\Antigravity-CN-Workbench`，可传 `-InstallDir` 指定。脚本会先做完整快照，再停 Antigravity、安装三模块、重启并验证；失败自动回滚。也可以直接进入目录运行：
+默认安装到 `%LOCALAPPDATA%\Programs\Antigravity-CN-Toolbox`，可传 `-InstallDir` 指定。脚本会先做完整快照，再停 Antigravity、安装双模块、重启并验证；失败自动回滚。也可以直接进入目录运行：
 
 ```powershell
 .\antigravity-toolbox.cmd install

@@ -1,6 +1,6 @@
 #requires -Version 5.1
 # Bootstrap from an extracted Release ZIP into a stable install directory, then install agarmor and region unlock.
-param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\Antigravity-CN-Workbench"), [switch]$NoInstall)
+param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\Antigravity-CN-Toolbox"), [switch]$NoInstall)
 $ErrorActionPreference = "Stop"
 $Source = Split-Path -Parent $PSScriptRoot
 $srcFull = (Resolve-Path -LiteralPath $Source).Path
